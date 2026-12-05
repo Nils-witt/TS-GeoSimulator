@@ -4,7 +4,7 @@
  * WebSocket endpoint for live updates: ws://<host>/api/ws
  * Exports: attachWebSocket
  * Purpose: push every LiveStateConnector update to connected clients as {"type": ..., "data": ...} messages.
- * Types: position, status, route, reload.
+ * Types: position, status, route, details, connector (status of a connector), reload.
  */
 
 import * as http from 'node:http';

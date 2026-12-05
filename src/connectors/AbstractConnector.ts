@@ -1,10 +1,16 @@
 import {AbstractEntity} from '../entities/AbstractEntity';
 import {UUID} from 'crypto';
 import {DetailsEvent, PositionUpdateEvent, StatusEvent, RouteEvent} from '../events/Events';
+import {ConnectorState, ConnectorStatus} from '../Types';
+import {ApplicationLogger} from '../utils/Logger';
+
+export type ConnectorStatusListener = (status: ConnectorStatus) => void;
 
 export abstract class AbstractConnector {
     private id: string;
     private entities: Map<UUID, AbstractEntity> = new Map<UUID, AbstractEntity>();
+    private status: ConnectorStatus = {state: 'connecting', message: null, since: Date.now()};
+    private statusListeners: Set<ConnectorStatusListener> = new Set<ConnectorStatusListener>();
 
     constructor(id: string) {
         this.id = id;
@@ -36,17 +42,47 @@ export abstract class AbstractConnector {
         // Entities cannot remove listeners, so events are dropped once the entity is detached.
         const attached = () => this.entities.get(entity.getId()) === entity;
         entity.on('positionUpdate', (event) => {
-            if (attached()) this.onEntityPositionUpdate(event as PositionUpdateEvent);
+            if (attached()) this.dispatch(this.onEntityPositionUpdate(event as PositionUpdateEvent));
         });
         entity.on('statusUpdate', (event) => {
-            if (attached()) this.onEntityStatusUpdate(event as StatusEvent);
+            if (attached()) this.dispatch(this.onEntityStatusUpdate(event as StatusEvent));
         });
         entity.on('routeUpdate', (event) => {
-            if (attached()) this.onEntityRouteUpdate(event as RouteEvent);
+            if (attached()) this.dispatch(this.onEntityRouteUpdate(event as RouteEvent));
         });
         entity.on('detailsUpdate', (event) => {
-            if (attached()) this.onEntityDetailsUpdate(event as DetailsEvent);
+            if (attached()) this.dispatch(this.onEntityDetailsUpdate(event as DetailsEvent));
         });
+    }
+
+    /** A failed update is logged and shown as the connector's error instead of becoming an unhandled rejection. */
+    private dispatch(update: Promise<void>): void {
+        update.catch((e) => {
+            const message = e instanceof Error ? e.message : String(e);
+            ApplicationLogger.error(`Update failed: ${message}`, {service: this.constructor.name, id: this.getId()});
+            this.setStatus('error', message);
+        });
+    }
+
+    getStatus(): ConnectorStatus {
+        return this.status;
+    }
+
+    /** Registers a listener for status changes and returns a function that removes it again. */
+    onStatusChange(listener: ConnectorStatusListener): () => void {
+        this.statusListeners.add(listener);
+        return () => this.statusListeners.delete(listener);
+    }
+
+    /** Updates the status; listeners are only notified if the state or the message changed. */
+    protected setStatus(state: ConnectorState, message: string | null = null): void {
+        if (this.status.state === state && this.status.message === message) {
+            return;
+        }
+        this.status = {state, message, since: Date.now()};
+        for (const listener of this.statusListeners) {
+            listener(this.status);
+        }
     }
 
     /**

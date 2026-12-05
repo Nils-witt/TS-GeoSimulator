@@ -11,7 +11,7 @@ import {Database} from 'sqlite';
 import {AbstractConnector} from './AbstractConnector';
 import {AbstractEntity} from '../entities/AbstractEntity';
 import {Vehicle} from '../entities/Vehicle';
-import {LatLonPosition, SimulatorDetails} from '../Types';
+import {ConnectorStatus, LatLonPosition, SimulatorDetails} from '../Types';
 import {motionOf} from '../utils/Geo';
 import {PositionRecord, RouteRecord, SqliteConnector, StatusRecord} from './SqliteConnector';
 import {DetailsEvent, PositionUpdateEvent, StatusEvent, RouteEvent} from '../events/Events';
@@ -44,7 +44,10 @@ export interface VehicleHistory {
     routes: RouteRecord[];
 }
 
-export type LiveUpdateListener = (type: 'position' | 'status' | 'route' | 'details' | 'reload', data: object) => void;
+export type LiveUpdateListener = (
+    type: 'position' | 'status' | 'route' | 'details' | 'connector' | 'reload',
+    data: object,
+) => void;
 
 export class LiveStateConnector extends AbstractConnector {
     private states: Map<string, VehicleSummary> = new Map<string, VehicleSummary>();
@@ -105,6 +108,11 @@ export class LiveStateConnector extends AbstractConnector {
         super.detachEntity(id);
         this.store.detachEntity(id);
         this.states.delete(id);
+    }
+
+    /** Tells subscribers that the status of the connector `id` changed. */
+    notifyConnectorStatus(id: string, status: ConnectorStatus): void {
+        this.publish('connector', {id, ...status});
     }
 
     /** Tells subscribers that the set of vehicles changed. */

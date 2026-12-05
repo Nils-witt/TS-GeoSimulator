@@ -72,6 +72,7 @@ export class ApiConnector extends AbstractConnector {
         }
         this.eventSocket?.close();
         this.eventSocket = null;
+        this.setStatus('disconnected');
     }
 
     async setup(): Promise<void> {
@@ -135,7 +136,21 @@ export class ApiConnector extends AbstractConnector {
         this.apiToken = '';
     }
 
+    /** Calls the API; the connector's status follows the outcome of the latest call. */
     private async callApi(path: string, method: string, body?: object, authenticate = true): Promise<object | null> {
+        try {
+            const result = await this.request(path, method, body, authenticate);
+            this.setStatus('connected');
+            return result;
+        } catch (e) {
+            // fetch() only says "fetch failed"; the reason (e.g. ECONNREFUSED) is in its cause.
+            const cause = e instanceof Error && e.cause instanceof Error ? `: ${e.cause.message}` : '';
+            this.setStatus('error', e instanceof Error ? e.message + cause : String(e));
+            throw e;
+        }
+    }
+
+    private async request(path: string, method: string, body?: object, authenticate = true): Promise<object | null> {
         const headers = new Headers();
         if (authenticate && this.apiToken) {
             headers.append('Authorization', `Bearer ${this.apiToken}`);

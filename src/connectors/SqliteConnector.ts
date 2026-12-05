@@ -60,6 +60,7 @@ export class SqliteConnector extends AbstractConnector {
                     course,
                     timestamp,
                 );
+                this.setStatus('connected');
             }
         }
     }
@@ -76,6 +77,7 @@ export class SqliteConnector extends AbstractConnector {
                     status,
                     timestamp,
                 );
+                this.setStatus('connected');
             }
         }
     }
@@ -91,6 +93,7 @@ export class SqliteConnector extends AbstractConnector {
                 JSON.stringify(route),
                 timestamp,
             );
+            this.setStatus('connected');
         }
     }
 
@@ -106,6 +109,7 @@ export class SqliteConnector extends AbstractConnector {
                 id: this.getId(),
             });
         }
+        this.setStatus('disconnected');
     }
 
     async setup(): Promise<void> {
@@ -152,6 +156,7 @@ export class SqliteConnector extends AbstractConnector {
         await this.db.run('CREATE INDEX IF NOT EXISTS unit_status_entity ON unit_status (entity_id, timestamp)');
         await this.db.run('CREATE INDEX IF NOT EXISTS unit_routes_entity ON unit_routes (entity_id, timestamp)');
         ApplicationLogger.info('SQLite database setup complete.', {service: this.constructor.name, id: this.getId()});
+        this.setStatus('connected');
     }
 
     // The history queries return the newest `limit` rows in chronological order.

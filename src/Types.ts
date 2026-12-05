@@ -56,6 +56,17 @@ export interface ConnectorConfig {
     data: Record<string, string | number | boolean>;
 }
 
+export type ConnectorState = 'connecting' | 'connected' | 'disconnected' | 'error';
+
+/** Connection state of a running connector, shown in the web UI. */
+export interface ConnectorStatus {
+    state: ConnectorState;
+    // Why the connector is in this state, e.g. the last error; null if there is nothing to add.
+    message: string | null;
+    // When the connector entered this state (ms since epoch).
+    since: number;
+}
+
 export interface VehicleConfig {
     id: UUID;
     name: string;

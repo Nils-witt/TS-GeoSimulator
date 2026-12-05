@@ -77,5 +77,8 @@ API
   connector. Connectors are identified by a UUID `id` that the server assigns on `POST`; vehicles reference
   connectors by it, and the editable `name` is only a label. A connector that cannot be set up is rejected with
   `502`. Deleting also removes it from all vehicles
+- `GET /api/connectors/status`: connection status per connector ID as `{"state", "message", "since"}`, where
+  `state` is `connecting`, `connected`, `disconnected` or `error`. A stored connector that could not be set up at
+  startup is listed as `error`. The web UI shows it on each connector card under **Config**
 - `ws://<host>/api/ws`: WebSocket with live updates as `{"type": ..., "data": ...}` messages, where `type` is
-  `position`, `status`, `route` or `reload`. Connections from other websites (foreign `Origin`) are rejected.
+  `position`, `status`, `route`, `details`, `connector` (a connector's new status, with its `id`) or `reload`. Connections from other websites (foreign `Origin`) are rejected.

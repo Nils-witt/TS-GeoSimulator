@@ -3,6 +3,7 @@
  * -------------
  * GET    /api/connectors       stored config of all connectors
  * GET    /api/connectors/types required data fields per connector type
+ * GET    /api/connectors/status connection status per connector ID (changes: "connector" WebSocket events)
  * POST   /api/connectors       create a connector and start it
  * GET    /api/connectors/:id   stored config of one connector
  * PUT    /api/connectors/:id   replace a connector's config and restart it with its vehicles
@@ -65,6 +66,10 @@ export function connectorsRouter(geoSimulator: GeoSimulator, configStore: Config
 
     router.get('/types', (_req, res) => {
         res.json(CONNECTOR_TYPES);
+    });
+
+    router.get('/status', (_req, res) => {
+        res.json(geoSimulator.getConnectorStatuses());
     });
 
     router.post('/', async (req, res) => {

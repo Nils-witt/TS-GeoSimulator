@@ -6,7 +6,7 @@
  */
 
 import {Database} from 'sqlite';
-import {ConfigType, SimulatorCommand, VehicleConfig} from './Types';
+import {ConfigType, ConnectorStatus, SimulatorCommand, VehicleConfig} from './Types';
 import {ApplicationLogger} from './utils/Logger';
 import {Vehicle} from './entities/Vehicle';
 import {AbstractConnector} from './connectors/AbstractConnector';
@@ -19,6 +19,10 @@ const LOG_META = {service: 'GeoSimulator', id: 'Main'};
 export class GeoSimulator {
     private vehicles = new Map<string, Vehicle>();
     private connectors = new Map<string, AbstractConnector>();
+    // Removes the status listener of each running connector.
+    private statusSubscriptions = new Map<string, () => void>();
+    // Connectors from the stored config that could not be set up, by ID.
+    private failedConnectors = new Map<string, ConnectorStatus>();
     private liveState: LiveStateConnector;
 
     constructor(db: Database) {
@@ -41,6 +45,11 @@ export class GeoSimulator {
                 this.addConnector(await createConnector(connectorConfig));
             } catch (e) {
                 ApplicationLogger.error(`Connector "${connectorConfig.name}" could not be set up: ${e}`, LOG_META);
+                this.failedConnectors.set(connectorConfig.id, {
+                    state: 'error',
+                    message: `Could not be set up: ${e instanceof Error ? e.message : e}`,
+                    since: Date.now(),
+                });
             }
         }
         for (const vehicleConfig of config.vehicles) {
@@ -50,8 +59,25 @@ export class GeoSimulator {
         }
     }
 
+    /** Runs a connector that is already set up; its status changes are published to the live state. */
     addConnector(connector: AbstractConnector): void {
-        this.connectors.set(connector.getId(), connector);
+        const id = connector.getId();
+        this.failedConnectors.delete(id);
+        this.connectors.set(id, connector);
+        this.statusSubscriptions.set(
+            id,
+            connector.onStatusChange((status) => this.liveState.notifyConnectorStatus(id, status)),
+        );
+        this.liveState.notifyConnectorStatus(id, connector.getStatus());
+    }
+
+    /** Status of every connector of the config, by ID: the running ones and those that could not be set up. */
+    getConnectorStatuses(): Record<string, ConnectorStatus> {
+        const statuses: Record<string, ConnectorStatus> = Object.fromEntries(this.failedConnectors);
+        for (const [id, connector] of this.connectors) {
+            statuses[id] = connector.getStatus();
+        }
+        return statuses;
     }
 
     /**
@@ -71,10 +97,14 @@ export class GeoSimulator {
 
     /** Disconnects a connector and detaches it from all vehicles. Returns false if it is not running. */
     removeConnector(id: string): boolean {
+        this.failedConnectors.delete(id);
         const connector = this.connectors.get(id);
         if (!connector) {
             return false;
         }
+        // A replaced connector must not report its shutdown as the state of its successor with the same ID.
+        this.statusSubscriptions.get(id)?.();
+        this.statusSubscriptions.delete(id);
         connector.detachAll();
         connector.disconnect();
         this.connectors.delete(id);
@@ -154,6 +184,10 @@ export class GeoSimulator {
         for (const vehicle of this.vehicles.values()) {
             vehicle.stop();
         }
+        for (const unsubscribe of this.statusSubscriptions.values()) {
+            unsubscribe();
+        }
+        this.statusSubscriptions.clear();
         for (const connector of this.connectors.values()) {
             connector.disconnect();
         }

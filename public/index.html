@@ -390,6 +390,43 @@
                 font-size: 12px;
                 color: #dc2626;
             }
+            .cstatus {
+                display: flex;
+                align-items: center;
+                gap: 6px;
+                font-size: 12px;
+                color: var(--muted);
+            }
+            .cstatus .label {
+                color: var(--text);
+                font-weight: 600;
+            }
+            .cstatus[data-state='connected'] .dot {
+                background: #16a34a;
+            }
+            .cstatus[data-state='connecting'] .dot {
+                background: #d97706;
+            }
+            .cstatus[data-state='error'] .dot,
+            .tab-alert {
+                background: #dc2626;
+            }
+            .cstatus-msg {
+                font-size: 12px;
+                color: var(--muted);
+                word-break: break-word;
+            }
+            .cstatus-msg.error {
+                color: #dc2626;
+            }
+            .tab-alert {
+                display: inline-block;
+                width: 7px;
+                height: 7px;
+                margin-left: 5px;
+                border-radius: 50%;
+                vertical-align: middle;
+            }
             #map.picking,
             #map.picking * {
                 cursor: crosshair !important;
@@ -418,7 +455,9 @@
                 </header>
                 <nav class="views">
                     <button data-view="live" class="active">Live</button>
-                    <button data-view="config">Config</button>
+                    <button data-view="config">
+                        Config<span class="tab-alert" id="config-alert" title="A connector has an error" hidden></span>
+                    </button>
                 </nav>
                 <div id="live-view" class="view">
                     <div class="section-title">Vehicles</div>
@@ -955,6 +994,7 @@
                 const ws = new WebSocket(url);
                 ws.onopen = () => {
                     reconnectDelay = 1000;
+                    loadConnectorStatus();
                     $('conn').className = 'conn live';
                     $('conn-text').textContent = 'live';
                     loadVehicles().then(() => selectedId && select(selectedId));
@@ -975,10 +1015,52 @@
                                 renderConfig();
                                 updateConfigState();
                             });
+                    } else if (type === 'connector') {
+                        const {id, ...status} = data;
+                        connectorStatus[id] = status;
+                        renderConnectorStatus();
                     } else {
                         applyEvent(type, data);
                     }
                 };
+            }
+
+            // --- Connector status ---
+
+            let connectorStatus = {}; // connector ID -> {state, message, since}
+            const CONNECTOR_STATES = {
+                connected: 'Connected',
+                connecting: 'Connecting…',
+                disconnected: 'Disconnected',
+                error: 'Error',
+            };
+
+            async function loadConnectorStatus() {
+                const res = await fetch('api/connectors/status').catch(() => null);
+                if (!res?.ok) return;
+                connectorStatus = await res.json();
+                renderConnectorStatus();
+            }
+
+            /** Status line of a stored connector card; empty while its status is unknown. */
+            function connectorStatusHtml(id) {
+                const status = connectorStatus[id];
+                if (!status) return '';
+                return `<div class="cstatus" data-state="${esc(status.state)}">
+                        <span class="dot"></span>
+                        <span class="label">${esc(CONNECTOR_STATES[status.state] ?? status.state)}</span>
+                        <span title="Since ${esc(fmtDateTime(status.since))}">for
+                            <span data-elapsed="${status.since}">${fmtDuration(Date.now() - status.since)}</span></span>
+                    </div>
+                    ${status.message ? `<div class="cstatus-msg ${status.state === 'error' ? 'error' : ''}">${esc(status.message)}</div>` : ''}`;
+            }
+
+            /** Updates the status lines in place, so that inputs being edited keep their focus. */
+            function renderConnectorStatus() {
+                for (const el of document.querySelectorAll('[data-connector-status]')) {
+                    el.innerHTML = connectorStatusHtml(el.dataset.connectorStatus);
+                }
+                $('config-alert').hidden = !Object.values(connectorStatus).some((s) => s.state === 'error');
             }
 
             // --- Config ---
@@ -1281,6 +1363,11 @@
                         <button class="icon" data-action="delete" data-kind="connectors" data-index="${i}" title="Delete connector"
                             ${saving ? 'disabled' : ''}>×</button>
                     </div>
+                    ${
+                        storedKeys.has(c)
+                            ? `<div data-connector-status="${esc(storedKeys.get(c))}">${connectorStatusHtml(storedKeys.get(c))}</div>`
+                            : ''
+                    }
                     ${fields
                         .map(
                             (f) => `<label class="field"><span>${esc(FIELD_LABELS[f] ?? f)}</span>

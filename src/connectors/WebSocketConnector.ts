@@ -53,13 +53,16 @@ export class WebSocketConnector extends AbstractConnector {
                 id: this.getId(),
             });
             this.autoReconnect = false;
+            this.setStatus('error', 'Gave up after repeated connection errors.');
             return;
         }
+        this.setStatus('connecting', this.errorCount > 0 ? `Retry ${this.errorCount}` : null);
         this.socket = new WebSocket(this.apiUrl + '?token=' + this.token);
 
         this.socket.onopen = () => {
             ApplicationLogger.info('Connected to WebSocket.', {service: this.constructor.name, id: this.getId()});
             this.errorCount = 0;
+            this.setStatus('connected');
             const queued = [...this.pending.values()];
             this.pending.clear();
             for (const message of queued) {
@@ -89,12 +92,21 @@ export class WebSocketConnector extends AbstractConnector {
                 id: this.getId(),
             });
             this.errorCount++;
+            this.setStatus('error', 'Connection error');
         };
         this.socket.onclose = () => {
             ApplicationLogger.info('Disconnected from WebSocket.', {service: this.constructor.name, id: this.getId()});
             if (this.autoReconnect) {
-                setTimeout(() => this.connect(), 1000 * (this.errorCount + 1)); // Back off by one second per error
+                const delay = 1000 * (this.errorCount + 1); // Back off by one second per error
+                // Keep an error message until the retry, so the UI shows why the connection was lost.
+                if (this.getStatus().state !== 'error') {
+                    this.setStatus('disconnected', `Reconnecting in ${delay / 1000}s`);
+                }
+                setTimeout(() => this.connect(), delay);
             } else {
+                if (this.getStatus().state !== 'error') {
+                    this.setStatus('disconnected');
+                }
                 this.socket = null;
             }
         };
@@ -107,6 +119,7 @@ export class WebSocketConnector extends AbstractConnector {
         if (this.socket) {
             this.socket.close();
         }
+        this.setStatus('disconnected');
     }
 
     onEntityPositionUpdate(event: PositionUpdateEvent): Promise<void> {
