@@ -197,6 +197,19 @@ export class SqliteConnector extends AbstractConnector {
         return rows.reverse().map((r) => ({route: JSON.parse(r.route) as LatLonPosition[], timestamp: r.timestamp}));
     }
 
+    /**
+     * Moves all stored positions, status changes and routes of an entity to another entity ID. Rows already stored
+     * under `to` are kept, so both histories are merged.
+     */
+    async moveHistory(from: string, to: string): Promise<void> {
+        if (!this.db) {
+            return;
+        }
+        for (const table of ['positions', 'unit_status', 'unit_routes']) {
+            await this.db.run(`UPDATE ${table} SET entity_id = ? WHERE entity_id = ?`, to, from);
+        }
+    }
+
     /** Deletes all stored positions, status changes and routes of an entity. */
     async clearHistory(entityId: string): Promise<void> {
         if (!this.db) {

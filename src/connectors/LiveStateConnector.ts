@@ -94,6 +94,10 @@ export class LiveStateConnector extends AbstractConnector {
         return {positions, statuses, routes};
     }
 
+    async moveHistory(from: string, to: string): Promise<void> {
+        await this.store.moveHistory(from, to);
+    }
+
     async clearHistory(id: string): Promise<void> {
         await this.store.clearHistory(id);
     }

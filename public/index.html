@@ -427,6 +427,74 @@
                 border-radius: 50%;
                 vertical-align: middle;
             }
+            #unit-dialog {
+                width: min(440px, 92vw);
+                max-height: 80vh;
+                padding: 0;
+                color: var(--text);
+                background: var(--panel);
+                border: 1px solid var(--border);
+                border-radius: 10px;
+            }
+            #unit-dialog[open] {
+                display: flex;
+                flex-direction: column;
+            }
+            #unit-dialog::backdrop {
+                background: rgb(0 0 0 / 0.35);
+            }
+            .dialog-head {
+                display: flex;
+                align-items: center;
+                justify-content: space-between;
+                padding: 10px 12px 10px 16px;
+                border-bottom: 1px solid var(--border);
+            }
+            .dialog-body {
+                display: flex;
+                flex-direction: column;
+                flex: 1;
+                gap: 8px;
+                min-height: 0;
+                padding: 12px 16px 16px;
+            }
+            #unit-list {
+                list-style: none;
+                margin: 0;
+                padding: 0;
+                min-height: 120px;
+                overflow: auto;
+            }
+            #unit-list .empty.error {
+                color: #dc2626;
+            }
+            .unit-item {
+                display: flex;
+                flex-direction: column;
+                align-items: flex-start;
+                width: 100%;
+                padding: 8px;
+                font: inherit;
+                text-align: left;
+                color: inherit;
+                background: none;
+                border: 0;
+                border-radius: 6px;
+                cursor: pointer;
+            }
+            .unit-item:hover:not(:disabled) {
+                background: var(--hover);
+            }
+            .unit-item.current {
+                background: var(--selected);
+            }
+            .unit-item:disabled {
+                opacity: 0.5;
+                cursor: default;
+            }
+            .unit-item .v-sub {
+                word-break: break-all;
+            }
             #map.picking,
             #map.picking * {
                 cursor: crosshair !important;
@@ -477,6 +545,21 @@
             </aside>
             <div id="map"></div>
         </div>
+
+        <dialog id="unit-dialog" aria-labelledby="unit-dialog-title">
+            <div class="dialog-head">
+                <strong id="unit-dialog-title">Select unit</strong>
+                <button class="icon" id="unit-dialog-close" title="Close">×</button>
+            </div>
+            <div class="dialog-body">
+                <label class="field" id="unit-connector-field"
+                    ><span>API connector</span
+                    ><select id="unit-connector"></select
+                ></label>
+                <input id="unit-filter" type="search" placeholder="Filter by name or ID" autocomplete="off" />
+                <ul id="unit-list"></ul>
+            </div>
+        </dialog>
 
         <script>
             const STATUS = {
@@ -1344,7 +1427,13 @@
                 const isNew = !storedKeys.has(item);
                 const disabled = saving ? 'disabled' : '';
                 const actions = isChanged(kind, item)
-                    ? `<div class="card-actions"><span>${isNew ? 'Not saved yet' : 'Unsaved changes'}</span>
+                    ? `<div class="card-actions"><span>${
+                          isNew
+                              ? 'Not saved yet'
+                              : kind === 'vehicles' && item.id !== storedKeys.get(item)
+                                ? 'Unsaved changes. Saving reassigns the vehicle and its history to the new unit ID.'
+                                : 'Unsaved changes'
+                      }</span>
                         ${isNew ? '' : `<button class="btn" data-action="revert" data-kind="${kind}" data-index="${i}" ${disabled}>Revert</button>`}
                         <button class="btn primary" data-action="save" data-kind="${kind}" data-index="${i}" ${disabled}>Save &amp; apply</button></div>`
                     : '';
@@ -1426,9 +1515,17 @@
                             <select data-path="vehicles.${i}.data.movementType">${movementOptions}</select></label>
                     </div>
                     ${coordRows}
-                    <label class="field"><span>Unit ID${storedKeys.has(v) ? '' : ' (UUID, empty: generated when saved)'}</span>
-                        <input data-path="vehicles.${i}.id" data-kind="optional" value="${esc(v.id ?? '')}"
-                            ${storedKeys.has(v) ? 'readonly' : ''}></label>
+                    <div class="row">
+                        <label class="field grow"><span>Unit ID${storedKeys.has(v) ? '' : ' (UUID, empty: generated when saved)'}</span>
+                            <input data-path="vehicles.${i}.id" ${storedKeys.has(v) ? '' : 'data-kind="optional"'}
+                                value="${esc(v.id ?? '')}"></label>
+                        ${
+                            apiConnectors().length
+                                ? `<button class="btn" data-action="choose-unit" data-index="${i}"
+                                    title="Select a unit from an ApiConnector" ${saving ? 'disabled' : ''}>Select…</button>`
+                                : ''
+                        }
+                    </div>
                     <div class="field"><span>Connectors</span><div class="checks">${connectorChecks}</div></div>
                     <div class="card-footer">${renderCardFooter('vehicles', v)}</div>
                 </div>`;
@@ -1566,6 +1663,9 @@
                         draft.vehicles.push(v);
                         break;
                     }
+                    case 'choose-unit':
+                        openUnitPicker(draft.vehicles[i]);
+                        return;
                     case 'pick': {
                         const same = pickTarget && pickTarget.index === i && pickTarget.field === btn.dataset.field;
                         pickTarget = same ? null : {index: i, field: btn.dataset.field};
@@ -1579,6 +1679,141 @@
                 $('map').classList.remove('picking');
                 renderConfig();
                 updateConfigState();
+            });
+
+            // --- Unit picker: sets a vehicle's ID to a unit of an ApiConnector's API ---
+
+            const UUID_PATTERN = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+            const apiConnectors = () => (saved?.connectors ?? []).filter((c) => c.connector === 'ApiConnector');
+            let unitPick = null; // {vehicle, connectorId, units: null while loading, error}
+            let unitRequest = 0; // ignores answers to superseded requests
+
+            function openUnitPicker(vehicle) {
+                const apis = apiConnectors();
+                // Prefer an ApiConnector the vehicle already sends to.
+                const connectorId = (apis.find((c) => vehicle.connectors.includes(c.id)) ?? apis[0]).id;
+                unitPick = {vehicle, connectorId, units: null, error: null};
+                $('unit-connector').innerHTML = apis
+                    .map(
+                        (c) =>
+                            `<option value="${esc(c.id)}" ${c.id === connectorId ? 'selected' : ''}>${esc(c.name)}</option>`,
+                    )
+                    .join('');
+                $('unit-connector-field').hidden = apis.length < 2;
+                $('unit-filter').value = '';
+                $('unit-dialog').showModal();
+                loadUnits();
+            }
+
+            async function loadUnits() {
+                const request = ++unitRequest;
+                unitPick.units = null;
+                unitPick.error = null;
+                renderUnits();
+                const res = await fetch(`api/connectors/${encodeURIComponent(unitPick.connectorId)}/units`).catch(
+                    () => null,
+                );
+                const data = res ? await res.json().catch(() => null) : null;
+                if (!unitPick || request !== unitRequest) return;
+                if (res?.ok && Array.isArray(data)) unitPick.units = data;
+                else unitPick.error = data?.error ?? 'Could not reach the simulator.';
+                renderUnits();
+            }
+
+            /**
+             * Names of the other vehicles by their ID, stored or edited: their units cannot be chosen.
+             * The stored entry of the vehicle being edited is skipped, so it can go back to its own unit.
+             */
+            function vehiclesByUnit() {
+                const ownKey = storedKeys.get(unitPick.vehicle);
+                const names = new Map();
+                for (const v of saved.vehicles) {
+                    if (v.id !== ownKey) names.set(v.id, v.name);
+                }
+                for (const v of draft.vehicles) {
+                    if (v !== unitPick.vehicle && v.id) names.set(v.id, v.name);
+                }
+                return names;
+            }
+
+            function renderUnits() {
+                const list = $('unit-list');
+                if (!unitPick) return;
+                if (unitPick.error) {
+                    list.innerHTML = `<li class="empty error">${esc(unitPick.error)}</li>`;
+                    return;
+                }
+                if (!unitPick.units) {
+                    list.innerHTML = '<li class="empty">Loading units…</li>';
+                    return;
+                }
+                const filter = $('unit-filter').value.trim().toLowerCase();
+                const units = unitPick.units
+                    .filter(
+                        (u) => !filter || u.name.toLowerCase().includes(filter) || u.id.toLowerCase().includes(filter),
+                    )
+                    .sort((a, b) => a.name.localeCompare(b.name));
+                if (!units.length) {
+                    list.innerHTML = `<li class="empty">${unitPick.units.length ? 'No unit matches the filter.' : 'The API has no units.'}</li>`;
+                    return;
+                }
+                const usedBy = vehiclesByUnit();
+                list.innerHTML = units
+                    .map((u) => {
+                        const blocked = usedBy.has(u.id)
+                            ? `Used by vehicle "${usedBy.get(u.id)}"`
+                            : !UUID_PATTERN.test(u.id)
+                              ? 'Its ID is not a UUID, which vehicle IDs must be'
+                              : null;
+                        const position = u.position
+                            ? u.position.timestamp
+                                ? `Last position ${fmtDateTime(u.position.timestamp)}`
+                                : 'Has a position'
+                            : 'No position yet';
+                        return `<li><button type="button" class="unit-item ${u.id === unitPick.vehicle.id ? 'current' : ''}"
+                                data-unit-id="${esc(u.id)}" ${blocked ? 'disabled' : ''}>
+                                <span class="v-name">${esc(u.name)}</span>
+                                <span class="v-sub">${esc(u.id)}</span>
+                                <span class="v-sub">${esc(blocked ?? position)}</span>
+                            </button></li>`;
+                    })
+                    .join('');
+            }
+
+            function selectUnit(id) {
+                const {vehicle, connectorId, units} = unitPick;
+                const unit = units.find((u) => u.id === id);
+                $('unit-dialog').close();
+                // The card may have been removed meanwhile (e.g. from another tab).
+                if (!unit || !draft.vehicles.includes(vehicle)) return;
+                // Name the vehicle after the unit, unless it was named by hand (default or previous unit's name).
+                const previous = units.find((u) => u.id === vehicle.id);
+                if (!vehicle.name || /^Vehicle \d+$/.test(vehicle.name) || vehicle.name === previous?.name) {
+                    vehicle.name = unit.name;
+                }
+                vehicle.id = unit.id;
+                if (!vehicle.connectors.includes(connectorId))
+                    vehicle.connectors = [...vehicle.connectors, connectorId];
+                renderConfig();
+                updateConfigState();
+            }
+
+            $('unit-dialog').addEventListener('close', () => {
+                unitPick = null;
+            });
+            $('unit-dialog').addEventListener('click', (e) => {
+                // A click on the backdrop targets the dialog itself.
+                if (e.target === $('unit-dialog')) $('unit-dialog').close();
+            });
+            $('unit-dialog-close').addEventListener('click', () => $('unit-dialog').close());
+            $('unit-connector').addEventListener('change', (e) => {
+                unitPick.connectorId = e.target.value;
+                loadUnits();
+            });
+            $('unit-filter').addEventListener('input', renderUnits);
+            $('unit-list').addEventListener('click', (e) => {
+                const btn = e.target.closest('button[data-unit-id]');
+                if (btn) selectUnit(btn.dataset.unitId);
             });
 
             function cancelPick() {

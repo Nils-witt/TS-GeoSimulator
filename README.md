@@ -67,7 +67,8 @@ API
 - `GET /api/vehicles`: live state of all running vehicles; `GET /api/vehicles/configs`: stored configs
 - `GET /api/vehicles/types`, `GET /api/connectors/types`: required data fields per simulator/connector type
 - `POST /api/vehicles`, `GET|PUT|DELETE /api/vehicles/:id`: create, read (live state and config), replace or
-  delete a vehicle. Creating or replacing an enabled vehicle (re)starts it
+  delete a vehicle. Creating or replacing an enabled vehicle (re)starts it. A `PUT` whose body has a different
+  `id` reassigns the vehicle to that unit: its config and stored history move to the new ID
 - `GET|DELETE /api/vehicles/:id/history`: stored positions, status changes and routes
 - `POST /api/vehicles/:id/control`: steer a running `EmergencyDispatchSimulator` or `RandomRouteSimulator`.
   Body `{"action": ...}` with `skipWait`, `extendWait` (plus `"seconds"`), `pauseWait`, `resumeWait` or
@@ -80,5 +81,8 @@ API
 - `GET /api/connectors/status`: connection status per connector ID as `{"state", "message", "since"}`, where
   `state` is `connecting`, `connected`, `disconnected` or `error`. A stored connector that could not be set up at
   startup is listed as `error`. The web UI shows it on each connector card under **Config**
+- `GET /api/connectors/:id/units`: units of a running `ApiConnector`'s API (`id`, `name`, `position`,
+  `updatedAt`), fetched fresh. A vehicle sends its positions to the unit whose ID equals the vehicle's ID; in the web
+  UI, **Select…** next to a vehicle's Unit ID lists these units to choose from
 - `ws://<host>/api/ws`: WebSocket with live updates as `{"type": ..., "data": ...}` messages, where `type` is
   `position`, `status`, `route`, `details`, `connector` (a connector's new status, with its `id`) or `reload`. Connections from other websites (foreign `Origin`) are rejected.

@@ -6,7 +6,8 @@
  * GET    /api/vehicles/types         required position fields per simulator type
  * POST   /api/vehicles               create a vehicle (stored config) and start it if enabled
  * GET    /api/vehicles/:id           live state and stored config of one vehicle
- * PUT    /api/vehicles/:id           replace a vehicle's config and restart it
+ * PUT    /api/vehicles/:id           replace a vehicle's config and restart it; an "id" in the body that differs
+ *                                    from the URL reassigns the vehicle (and its history) to that unit ID
  * DELETE /api/vehicles/:id           stop a vehicle and delete its config
  * GET    /api/vehicles/:id/history   stored positions, status changes and routes of one vehicle
  * DELETE /api/vehicles/:id/history   delete the stored history of one vehicle
@@ -98,16 +99,25 @@ export function vehiclesRouter(geoSimulator: GeoSimulator, configStore: ConfigSt
             return;
         }
         const errors = await checkBody(req.body, id);
-        if (req.body?.id != null && req.body.id !== id) {
-            errors.push('Vehicle: ID in the body does not match the URL.');
+        const newId = req.body?.id ?? id;
+        if (newId !== id) {
+            if (!isUuid(newId)) {
+                errors.push('Vehicle: ID must be a UUID.');
+            } else if (await configStore.getVehicleById(newId)) {
+                errors.push(`Vehicle: ID "${newId}" is already taken.`);
+            }
         }
         if (errors.length > 0) {
             res.status(400).json({error: 'Invalid vehicle', details: errors});
             return;
         }
-        const config = toConfig(id as UUID, req.body);
+        const config = toConfig(newId as UUID, req.body);
         await configStore.updateVehicleById(id, config);
         geoSimulator.removeVehicle(id);
+        if (newId !== id) {
+            // After the old vehicle is stopped, so that it writes no more history under the old ID.
+            await liveState.moveHistory(id, newId);
+        }
         if (config.enabled) {
             await geoSimulator.launchVehicle(config);
         }

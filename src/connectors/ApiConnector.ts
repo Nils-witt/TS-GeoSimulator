@@ -25,7 +25,7 @@ interface ApiPosition {
     timestamp?: string | null;
 }
 
-interface ApiUnit {
+export interface ApiUnit {
     id: string;
     name: string;
     position: ApiPosition | null;
@@ -199,17 +199,22 @@ export class ApiConnector extends AbstractConnector {
         }
     }
 
+    /** Fetches all units from the API and refreshes the local cache. Rejects if the API call fails. */
+    async fetchUnits(): Promise<ApiUnit[]> {
+        const rawUnits = (await this.callApi('/units', 'GET')) as ApiUnit[];
+        this.units = Object.fromEntries(rawUnits.map((u) => [u.id, this.toUnit(u)]));
+        return rawUnits;
+    }
+
+    /** Like fetchUnits(), but logs a failure and returns no units instead of rejecting. */
     async loadAllUnits(): Promise<Record<string, Unit>> {
-        const units: Record<string, Unit> = {};
         try {
-            for (const rawUnit of (await this.callApi('/units', 'GET')) as ApiUnit[]) {
-                units[rawUnit.id] = this.toUnit(rawUnit);
-            }
-            this.units = units;
+            await this.fetchUnits();
+            return {...this.units};
         } catch (e) {
             ApplicationLogger.error(`Error fetching units: ${e}`, {service: this.constructor.name, id: this.getId()});
+            return {};
         }
-        return units;
     }
 
     async saveUnit(unit: Unit): Promise<Unit> {

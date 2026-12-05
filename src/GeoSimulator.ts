@@ -71,6 +71,11 @@ export class GeoSimulator {
         this.liveState.notifyConnectorStatus(id, connector.getStatus());
     }
 
+    /** The running connector with this ID, if any. */
+    getConnector(id: string): AbstractConnector | undefined {
+        return this.connectors.get(id);
+    }
+
     /** Status of every connector of the config, by ID: the running ones and those that could not be set up. */
     getConnectorStatuses(): Record<string, ConnectorStatus> {
         const statuses: Record<string, ConnectorStatus> = Object.fromEntries(this.failedConnectors);

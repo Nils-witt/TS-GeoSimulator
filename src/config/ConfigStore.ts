@@ -228,12 +228,16 @@ export class ConfigStore {
         );
     }
 
-    /** Updates the vehicle with the given ID, keeping its position. Returns false if no such vehicle exists. */
-    async updateVehicleById(id: string, vehicle: Omit<VehicleConfig, 'id'>): Promise<boolean> {
+    /**
+     * Updates the vehicle with the given ID, keeping its position in the list. `vehicle.id` may differ from `id`
+     * to reassign the vehicle to another unit. Returns false if no such vehicle exists.
+     */
+    async updateVehicleById(id: string, vehicle: VehicleConfig): Promise<boolean> {
         const result = await this.db.run(
             `UPDATE config_vehicles
-             SET name = ?, enabled = ?, simulator = ?, data = ?, connectors = ?
+             SET entity_id = ?, name = ?, enabled = ?, simulator = ?, data = ?, connectors = ?
              WHERE entity_id = ?`,
+            vehicle.id,
             vehicle.name,
             vehicle.enabled ? 1 : 0,
             vehicle.simulator,
