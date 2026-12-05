@@ -4,7 +4,7 @@
  * Client for the go-unit-mangement JSON API (see api/openapi.yaml of that project).
  * Exports: ApiConnector
  * Purpose: load and create units, push simulated positions (with speed and course) via PUT /api/units/{id}/position
- * and keep the local unit cache in sync through the /api/units/events stream.
+ * and FMS statuses via PUT /api/units/{id}/status, and keep the local unit cache in sync through the /api/units/events stream.
  */
 
 import {Unit} from '../entities/Unit';
@@ -35,6 +35,12 @@ export interface ApiUnit {
     updatedAt: string;
 }
 
+interface ApiStatus {
+    // FMS status 0 to 9.
+    code: number;
+    timestamp: string;
+}
+
 interface ApiLoginResponse {
     token: string;
     tokenType: 'Bearer';
@@ -49,9 +55,13 @@ export class ApiConnector extends AbstractConnector {
     private eventSocket: WebSocket | null = null;
     private reconnectTimer: NodeJS.Timeout | null = null;
 
-    // Position updates are sent one request at a time per unit; newer positions replace queued ones.
-    private pendingPositions: Map<string, ApiPosition | null> = new Map<string, ApiPosition | null>();
-    private positionsInFlight: Set<string> = new Set<string>();
+    // Updates are sent one request at a time per unit and kind, in order. A newer position replaces a queued one;
+    // statuses are all sent, since each change matters to dispatch.
+    private pendingUpdates: Map<string, {path: string; body: object}[]> = new Map<
+        string,
+        {path: string; body: object}[]
+    >();
+    private updatesInFlight: Set<string> = new Set<string>();
 
     constructor(uuid: string, apiUrl: string, apiToken: string) {
         super(uuid);
@@ -91,16 +101,25 @@ export class ApiConnector extends AbstractConnector {
 
     async onEntityPositionUpdate(event: PositionUpdateEvent): Promise<void> {
         const position = event.getPosition();
-        await this.queuePositionUpdate(event.getSource().getId(), position ? this.toApiPosition(position) : null);
+        if (!position) {
+            return;
+        }
+        const unitId = event.getSource().getId();
+        await this.queueUpdate(unitId, 'position', `/units/${unitId}/position`, this.toApiPosition(position));
     }
 
     async onEntityStatusUpdate(event: StatusEvent): Promise<void> {
-        // The API has no unit status field.
-        ApplicationLogger.debug(`Ignoring status update ${event.getStatus()} for ${event.getSource().getId()}`, {
-            service: this.constructor.name,
-            id: this.getId(),
-        });
-        return Promise.resolve();
+        const unitId = event.getSource().getId();
+        const code = event.getStatus();
+        if (!Number.isInteger(code) || code < 0 || code > 9) {
+            ApplicationLogger.warn(`Ignoring invalid FMS status ${code} for unit ${unitId}`, {
+                service: this.constructor.name,
+                id: this.getId(),
+            });
+            return;
+        }
+        const status: ApiStatus = {code, timestamp: new Date().toISOString()};
+        await this.queueUpdate(unitId, 'status', `/units/${unitId}/status`, status);
     }
 
     async onEntityRouteUpdate(event: RouteEvent): Promise<void> {
@@ -228,27 +247,30 @@ export class ApiConnector extends AbstractConnector {
         return saved;
     }
 
-    private async queuePositionUpdate(unitId: string, position: ApiPosition | null): Promise<void> {
-        this.pendingPositions.set(unitId, position);
-        if (this.positionsInFlight.has(unitId)) {
+    private async queueUpdate(unitId: string, kind: 'position' | 'status', path: string, body: object): Promise<void> {
+        const key = `${kind}:${unitId}`;
+        const queue = kind === 'position' ? [] : (this.pendingUpdates.get(key) ?? []);
+        queue.push({path, body});
+        this.pendingUpdates.set(key, queue);
+        if (this.updatesInFlight.has(key)) {
             return;
         }
-        this.positionsInFlight.add(unitId);
+        this.updatesInFlight.add(key);
         try {
-            while (this.pendingPositions.has(unitId)) {
-                const next = this.pendingPositions.get(unitId) ?? null;
-                this.pendingPositions.delete(unitId);
+            let next: {path: string; body: object} | undefined;
+            while ((next = this.pendingUpdates.get(key)?.shift())) {
                 try {
-                    await this.callApi(`/units/${unitId}/position`, 'PUT', next!);
+                    await this.callApi(next.path, 'PUT', next.body);
                 } catch (e) {
-                    ApplicationLogger.error(`Error updating position of unit ${unitId}: ${e}`, {
+                    ApplicationLogger.error(`Error updating ${kind} of unit ${unitId}: ${e}`, {
                         service: this.constructor.name,
                         id: this.getId(),
                     });
                 }
             }
         } finally {
-            this.positionsInFlight.delete(unitId);
+            this.pendingUpdates.delete(key);
+            this.updatesInFlight.delete(key);
         }
     }
 
