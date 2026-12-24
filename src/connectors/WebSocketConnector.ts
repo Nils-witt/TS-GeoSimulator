@@ -1,5 +1,5 @@
 import {ApplicationLogger} from '../utils/Logger';
-import {AbstractConnector} from './AbstractConnector';
+import {AbstractExporter} from './AbstractExporter';
 import {randomUUID} from 'node:crypto';
 import {PositionUpdateEvent, StatusEvent, RouteEvent} from '../events/Events';
 import {motionOf} from '../utils/Geo';
@@ -16,7 +16,7 @@ interface UnitUpdate {
     data: Record<string, unknown>;
 }
 
-export class WebSocketConnector extends AbstractConnector {
+export class WebSocketConnector extends AbstractExporter {
     private apiUrl: string;
     private token: string;
     private autoReconnect = true;

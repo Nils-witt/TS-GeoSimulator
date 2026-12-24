@@ -124,6 +124,9 @@
                 font-size: 12px;
                 color: var(--muted);
             }
+            .v-alarm {
+                color: #ea580c;
+            }
             .badge {
                 flex-shrink: 0;
                 min-width: 26px;
@@ -672,10 +675,15 @@
                 }
             }
 
-            const PLACE_COLORS = {Emergency: '#dc2626', 'Next destination': '#9333ea'};
+            const PLACE_COLORS = {'Last alarm': '#ea580c', Emergency: '#dc2626', 'Next destination': '#9333ea'};
             function updatePlaces() {
                 placesLayer.clearLayers();
-                const places = vehicles.get(selectedId)?.details?.places ?? {};
+                const v = vehicles.get(selectedId);
+                // The simulator's places are drawn on top: the emergency can be at the last alarm.
+                const places = {
+                    ...(v?.lastAlarm && {'Last alarm': v.lastAlarm.position}),
+                    ...v?.details?.places,
+                };
                 for (const [label, p] of Object.entries(places)) {
                     L.circleMarker([p.latitude, p.longitude], {
                         radius: 7,
@@ -720,6 +728,7 @@
                                         ? `${esc(v.details.phase)}${v.details.paused ? ' · paused' : v.details.phaseEndsAt ? ` · ${countdown(v.details.phaseEndsAt)}` : ''}`
                                         : `${esc(info.label)} · ${esc(v.simulator ?? '')}`
                                 }</div>
+                                ${v.lastAlarm ? `<div class="v-sub v-alarm" title="Last alarm">🔔 ${esc(v.lastAlarm.title)} · ${fmtDateTime(v.lastAlarm.timestamp)}</div>` : ''}
                             </span>
                         </li>`;
                     })
@@ -792,6 +801,7 @@
                         <dt>Route</dt><dd>${v.route?.length ?? 0} points · ${remaining}</dd>
                         <dt>Updated</dt><dd>${fmtDateTime(v.updatedAt)}</dd>
                     </dl>
+                    ${renderAlarm(v.lastAlarm)}
                     ${renderSimulation(v)}
                     <div class="toolbar">
                         <button class="btn" data-action="clear-history" ${history ? '' : 'disabled'}>Clear history</button>
@@ -805,6 +815,19 @@
                             .join('')}
                     </div>
                     ${body}`;
+            }
+            function renderAlarm(a) {
+                if (!a) return '';
+                const {latitude, longitude} = a.position;
+                return `<div class="section-title">Last alarm</div>
+                    <dl>
+                        <dt>Title</dt><dd>${esc(a.title)}</dd>
+                        <dt>Raised</dt><dd>${fmtDateTime(a.timestamp)}</dd>
+                        ${a.address ? `<dt>Address</dt><dd>${esc(a.address)}</dd>` : ''}
+                        <dt>Location</dt><dd><span class="place-link" data-lat="${latitude}" data-lon="${longitude}">${fmtCoord(a.position)}</span></dd>
+                        ${a.referenceId ? `<dt>Reference</dt><dd>${esc(a.referenceId)}</dd>` : ''}
+                        ${a.details ? `<dt>Details</dt><dd style="white-space: pre-line">${esc(a.details)}</dd>` : ''}
+                    </dl>`;
             }
             function renderSimulation(v) {
                 const d = v.details;
@@ -1034,6 +1057,15 @@
                     return;
                 }
                 const selected = data.id === selectedId;
+                if (type === 'alarm') {
+                    v.lastAlarm = data.alarm;
+                    renderList();
+                    if (selected) {
+                        updatePlaces();
+                        renderDetail();
+                    }
+                    return;
+                }
                 if (type === 'position') {
                     v.position =
                         data.latitude == null
@@ -1471,7 +1503,8 @@
             function renderVehicle(v, i) {
                 const coords = configMeta.simulatorTypes[v.simulator] ?? [];
                 // Only stored connectors can be referenced; the server rejects the others.
-                const stored = saved.connectors;
+                // An AlarmConnector only receives; its alarms are matched to all vehicles by unit ID.
+                const stored = saved.connectors.filter((c) => c.connector !== 'AlarmConnector');
                 const simulatorOptions = options(Object.keys(configMeta.simulatorTypes), v.simulator);
                 const movementOptions = options(MOVEMENT_TYPES, v.data?.movementType ?? 'driving');
                 const coordRows = coords
@@ -1494,7 +1527,7 @@
                                   ${v.connectors?.includes(c.id) ? 'checked' : ''}> ${esc(c.name)}</label>`,
                           )
                           .join('')
-                    : '<span style="color: var(--muted)">No connectors defined</span>';
+                    : '<span style="color: var(--muted)">No connectors to send to</span>';
                 return `<div class="card ${v.enabled ? '' : 'disabled'}" data-kind="vehicles" data-index="${i}"
                     style="--card-color: ${cardColor(i)}">
                     <div class="row">

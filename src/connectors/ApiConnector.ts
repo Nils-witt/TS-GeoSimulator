@@ -3,12 +3,14 @@
  * ---------------
  * Client for the go-unit-mangement JSON API (see api/openapi.yaml of that project).
  * Exports: ApiConnector
+ * Ingestor: provides the units of the API. Exporter: sends positions and statuses to them.
  * Purpose: load and create units, push simulated positions (with speed and course) via PUT /api/units/{id}/position
  * and FMS statuses via PUT /api/units/{id}/status, and keep the local unit cache in sync through the /api/units/events stream.
  */
 
 import {Unit} from '../entities/Unit';
-import {AbstractConnector} from './AbstractConnector';
+import {AbstractExporter} from './AbstractExporter';
+import {UnitIngestor} from './Ingestor';
 import {ApplicationLogger} from '../utils/Logger';
 import {UUID} from 'crypto';
 import {LatLonPosition, TimedLatLonPosition} from '../Types';
@@ -47,7 +49,7 @@ interface ApiLoginResponse {
     expiresAt: string;
 }
 
-export class ApiConnector extends AbstractConnector {
+export class ApiConnector extends AbstractExporter implements UnitIngestor {
     private apiUrl: string;
     private apiToken: string;
     private units: Record<string, Unit> = {};
@@ -90,7 +92,7 @@ export class ApiConnector extends AbstractConnector {
         this.connect();
     }
 
-    public override lookUpEntityUUID(name: string): UUID | null {
+    public lookUpEntityUUID(name: string): UUID | null {
         for (const unit of Object.values(this.units)) {
             if (unit.getName() == name) {
                 return unit.getId() as UUID;

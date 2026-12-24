@@ -8,11 +8,12 @@
  */
 
 import {Database} from 'sqlite';
-import {AbstractConnector} from './AbstractConnector';
+import {AbstractExporter} from './AbstractExporter';
 import {AbstractEntity} from '../entities/AbstractEntity';
 import {Vehicle} from '../entities/Vehicle';
-import {ConnectorStatus, LatLonPosition, SimulatorDetails} from '../Types';
+import {Alarm, ConnectorStatus, LatLonPosition, SimulatorDetails} from '../Types';
 import {motionOf} from '../utils/Geo';
+import {ApplicationLogger} from '../utils/Logger';
 import {PositionRecord, RouteRecord, SqliteConnector, StatusRecord} from './SqliteConnector';
 import {DetailsEvent, PositionUpdateEvent, StatusEvent, RouteEvent} from '../events/Events';
 
@@ -35,7 +36,17 @@ export interface VehicleSummary {
     position: LivePosition | null;
     route: LatLonPosition[];
     details: SimulatorDetails | null;
+    // The last alarm sent to the unit with the vehicle's ID.
+    lastAlarm: Alarm | null;
     updatedAt: number;
+}
+
+/** Whether `next` replaces `current` as a unit's last alarm: a correction of it, or one raised later. */
+function supersedes(next: Alarm, current: Alarm): boolean {
+    if (next.id === current.id || next.timestamp === current.timestamp) {
+        return next.updatedAt > current.updatedAt;
+    }
+    return next.timestamp > current.timestamp;
 }
 
 export interface VehicleHistory {
@@ -45,22 +56,37 @@ export interface VehicleHistory {
 }
 
 export type LiveUpdateListener = (
-    type: 'position' | 'status' | 'route' | 'details' | 'connector' | 'reload',
+    type: 'position' | 'status' | 'route' | 'details' | 'alarm' | 'connector' | 'reload',
     data: object,
 ) => void;
 
-export class LiveStateConnector extends AbstractConnector {
+export class LiveStateConnector extends AbstractExporter {
     private states: Map<string, VehicleSummary> = new Map<string, VehicleSummary>();
     private listeners: Set<LiveUpdateListener> = new Set<LiveUpdateListener>();
     private store: SqliteConnector;
+    private db: Database;
+    // Last alarm of every unit by lower-case unit ID, also of units without a vehicle, which may be added later.
+    private lastAlarms: Map<string, Alarm> = new Map<string, Alarm>();
+    // Alarms are stored one after another, so that the newest one is written last.
+    private alarmWrites: Promise<unknown> = Promise.resolve();
 
     constructor(id: string, db: Database) {
         super(id);
+        this.db = db;
         this.store = new SqliteConnector(`${id}-store`, db);
     }
 
     async setup(): Promise<void> {
         await this.store.setup();
+        await this.db.run(`CREATE TABLE IF NOT EXISTS last_alarms
+                           (
+                               unit_id TEXT PRIMARY KEY,
+                               alarm   TEXT NOT NULL
+                           )`);
+        const rows = await this.db.all<{unit_id: string; alarm: string}[]>('SELECT unit_id, alarm FROM last_alarms');
+        for (const row of rows) {
+            this.lastAlarms.set(row.unit_id, JSON.parse(row.alarm) as Alarm);
+        }
     }
 
     connect(): void {
@@ -114,6 +140,40 @@ export class LiveStateConnector extends AbstractConnector {
         this.states.delete(id);
     }
 
+    /**
+     * Keeps the alarm if it is the unit's last one, and shows it on the vehicle with that ID.
+     * Returns false if it was ignored, because it is already known or a later alarm is.
+     */
+    recordAlarm(unitId: string, alarm: Alarm): boolean {
+        const key = unitId.toLowerCase();
+        const current = this.lastAlarms.get(key);
+        if (current && !supersedes(alarm, current)) {
+            return false;
+        }
+        this.lastAlarms.set(key, alarm);
+        this.alarmWrites = this.alarmWrites
+            .then(() =>
+                this.db.run(
+                    'INSERT OR REPLACE INTO last_alarms (unit_id, alarm) VALUES (?, ?)',
+                    key,
+                    JSON.stringify(alarm),
+                ),
+            )
+            .catch((e) => {
+                ApplicationLogger.error(`Could not store the alarm of unit ${key}: ${e}`, {
+                    service: this.constructor.name,
+                    id: this.getId(),
+                });
+            });
+        for (const state of this.states.values()) {
+            if (state.id.toLowerCase() === key) {
+                state.lastAlarm = alarm;
+                this.publish('alarm', {id: state.id, alarm});
+            }
+        }
+        return true;
+    }
+
     /** Tells subscribers that the status of the connector `id` changed. */
     notifyConnectorStatus(id: string, status: ConnectorStatus): void {
         this.publish('connector', {id, ...status});
@@ -138,6 +198,7 @@ export class LiveStateConnector extends AbstractConnector {
             position: toLivePosition(entity.getPosition()),
             route: [],
             details: null,
+            lastAlarm: this.lastAlarms.get(entity.getId().toLowerCase()) ?? null,
             updatedAt: Date.now(),
         };
         if (entity instanceof Vehicle) {

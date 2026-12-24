@@ -6,10 +6,12 @@
  */
 
 import {Database} from 'sqlite';
-import {ConfigType, ConnectorStatus, SimulatorCommand, VehicleConfig} from './Types';
+import {Alarm, ConfigType, ConnectorStatus, SimulatorCommand, VehicleConfig} from './Types';
 import {ApplicationLogger} from './utils/Logger';
 import {Vehicle} from './entities/Vehicle';
 import {AbstractConnector} from './connectors/AbstractConnector';
+import {isExporter} from './connectors/Exporter';
+import {isAlarmIngestor} from './connectors/Ingestor';
 import {LiveStateConnector} from './connectors/LiveStateConnector';
 import {createConnector} from './connectors/createConnector';
 import {createSimulator} from './simulator/createSimulator';
@@ -23,6 +25,9 @@ export class GeoSimulator {
     private statusSubscriptions = new Map<string, () => void>();
     // Connectors from the stored config that could not be set up, by ID.
     private failedConnectors = new Map<string, ConnectorStatus>();
+    // Last alarm of units without a running vehicle, by lower-case unit ID. Passed on once the vehicle is added,
+    // e.g. for alarms replayed at startup before the vehicles are loaded.
+    private undeliveredAlarms = new Map<string, Alarm>();
     private liveState: LiveStateConnector;
 
     constructor(db: Database) {
@@ -59,7 +64,7 @@ export class GeoSimulator {
         }
     }
 
-    /** Runs a connector that is already set up; its status changes are published to the live state. */
+    /** Runs a connector that is already set up; its status changes and received alarms go to the live state. */
     addConnector(connector: AbstractConnector): void {
         const id = connector.getId();
         this.failedConnectors.delete(id);
@@ -69,6 +74,23 @@ export class GeoSimulator {
             connector.onStatusChange((status) => this.liveState.notifyConnectorStatus(id, status)),
         );
         this.liveState.notifyConnectorStatus(id, connector.getStatus());
+        if (isAlarmIngestor(connector)) {
+            connector.setAlarmListener((unitId, alarm) => this.receiveAlarm(unitId, alarm));
+        }
+    }
+
+    /** Records an alarm and passes it to the vehicle whose ID is the unit ID. */
+    private receiveAlarm(unitId: string, alarm: Alarm): void {
+        if (!this.liveState.recordAlarm(unitId, alarm)) {
+            return;
+        }
+        const key = unitId.toLowerCase();
+        const vehicle = [...this.vehicles.values()].find((v) => v.getId().toLowerCase() === key);
+        if (vehicle) {
+            vehicle.receiveAlarm(alarm);
+        } else {
+            this.undeliveredAlarms.set(key, alarm);
+        }
     }
 
     /** The running connector with this ID, if any. */
@@ -86,12 +108,15 @@ export class GeoSimulator {
     }
 
     /**
-     * Replaces the running connector with the same ID (if any) by `connector` and attaches the given running
-     * vehicles to it.
+     * Replaces the running connector with the same ID (if any) by `connector` and, if it is an exporter, attaches
+     * the given running vehicles to it.
      */
     replaceConnector(connector: AbstractConnector, vehicleIds: string[]): void {
         this.removeConnector(connector.getId());
         this.addConnector(connector);
+        if (!isExporter(connector)) {
+            return;
+        }
         for (const id of vehicleIds) {
             const vehicle = this.vehicles.get(id);
             if (vehicle) {
@@ -110,13 +135,15 @@ export class GeoSimulator {
         // A replaced connector must not report its shutdown as the state of its successor with the same ID.
         this.statusSubscriptions.get(id)?.();
         this.statusSubscriptions.delete(id);
-        connector.detachAll();
+        if (isExporter(connector)) {
+            connector.detachAll();
+        }
         connector.disconnect();
         this.connectors.delete(id);
         return true;
     }
 
-    /** Creates a vehicle with its simulator and attaches it to its connectors, without starting it. */
+    /** Creates a vehicle with its simulator and attaches it to its exporters, without starting it. */
     async addVehicle(vehicleConfig: VehicleConfig): Promise<void> {
         if (this.vehicles.has(vehicleConfig.id)) {
             ApplicationLogger.warn(`Vehicle with ID ${vehicleConfig.id} already exists. Skipping addition.`, LOG_META);
@@ -135,7 +162,16 @@ export class GeoSimulator {
         this.vehicles.set(vehicle.getId(), vehicle);
         this.liveState.attachEntity(vehicle);
         for (const connId of vehicleConfig.connectors) {
-            this.connectors.get(connId)?.attachEntity(vehicle);
+            const connector = this.connectors.get(connId);
+            if (connector && isExporter(connector)) {
+                connector.attachEntity(vehicle);
+            }
+        }
+        const alarmKey = vehicle.getId().toLowerCase();
+        const alarm = this.undeliveredAlarms.get(alarmKey);
+        if (alarm) {
+            this.undeliveredAlarms.delete(alarmKey);
+            vehicle.receiveAlarm(alarm);
         }
         await vehicle.setup();
     }
@@ -147,7 +183,7 @@ export class GeoSimulator {
         this.liveState.notifyReloaded();
     }
 
-    /** Stops a vehicle and detaches it from all connectors. Returns false if it is not running. */
+    /** Stops a vehicle and detaches it from all exporters. Returns false if it is not running. */
     removeVehicle(id: string): boolean {
         const vehicle = this.vehicles.get(id);
         if (!vehicle) {
@@ -155,7 +191,9 @@ export class GeoSimulator {
         }
         vehicle.stop();
         for (const connector of this.connectors.values()) {
-            connector.detachEntity(id);
+            if (isExporter(connector)) {
+                connector.detachEntity(id);
+            }
         }
         this.liveState.detachEntity(id);
         this.vehicles.delete(id);

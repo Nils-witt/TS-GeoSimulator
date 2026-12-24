@@ -21,7 +21,7 @@ export class RandomRouteSimulator extends MultiRouteSimulator<RandomRouteSimulat
     private async loop(): Promise<void> {
         let start = this.randomCoordinate();
         while (this.running) {
-            const end = this.takeNextDestination();
+            const end = this.takeNextDestination() ?? this.randomCoordinate();
             this.destination = end;
             this.log(
                 `Starting new route. From ${start.latitude} ${start.longitude} to ${end.latitude} ${end.longitude}`,

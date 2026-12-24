@@ -23,7 +23,7 @@ interface Wait {
 }
 
 /**
- * Base for simulators that drive a sequence of routes ("legs") inside a bounding box, with waits in between.
+ * Base for simulators that drive a sequence of routes ("legs") with waits in between.
  * Each leg is a RouteSimulator whose position and route are forwarded as this simulator's own.
  * Waits can be skipped, extended and paused, and the next destination can be set through control().
  */
@@ -35,7 +35,8 @@ export abstract class MultiRouteSimulator<O extends MultiRouteSimulatorOptions> 
     private phase = {name: 'Idle', startedAt: Date.now(), endsAt: null as number | null};
     private wait: Wait | null = null;
     private finishLeg: (() => void) | null = null;
-    private nextDestination: LatLonPosition | null = null;
+    private legInterrupted = false;
+    protected nextDestination: LatLonPosition | null = null;
 
     constructor(options: O) {
         super();
@@ -62,7 +63,9 @@ export abstract class MultiRouteSimulator<O extends MultiRouteSimulatorOptions> 
     override control(command: SimulatorCommand): void {
         if (command.action === 'setNextDestination') {
             this.nextDestination = command.position;
-            this.log(`Next destination set to ${command.position ? JSON.stringify(command.position) : 'random'}.`);
+            this.log(
+                `Next destination ${command.position ? `set to ${JSON.stringify(command.position)}` : 'cleared'}.`,
+            );
             this.publishDetails();
             return;
         }
@@ -153,9 +156,9 @@ export abstract class MultiRouteSimulator<O extends MultiRouteSimulatorOptions> 
         wait.resolve();
     }
 
-    /** The destination set through control(), or a random one in the box. */
-    protected takeNextDestination(): LatLonPosition {
-        const destination = this.nextDestination ?? randomPositionInBox(this.options.coord1, this.options.coord2);
+    /** The destination set through control(), if any. It is only returned once. */
+    protected takeNextDestination(): LatLonPosition | null {
+        const destination = this.nextDestination;
         this.nextDestination = null;
         return destination;
     }
@@ -184,25 +187,35 @@ export abstract class MultiRouteSimulator<O extends MultiRouteSimulatorOptions> 
     /**
      * Drives a leg from start to end in the phase `phaseName`. Resolves once it finished, or immediately if the
      * simulator was stopped or there is no route to drive (identical points or the route could not be fetched).
+     * Returns false if the leg was ended early by interruptLeg() or stop().
      */
-    protected async runLeg(start: LatLonPosition, end: LatLonPosition, phaseName: string): Promise<void> {
+    protected async runLeg(start: LatLonPosition, end: LatLonPosition, phaseName: string): Promise<boolean> {
+        this.legInterrupted = false;
         this.setPhase(`${phaseName} (calculating route)`);
         const leg = await this.prepareLeg(start, end);
-        if (!leg) {
-            return;
+        if (!leg || this.legInterrupted) {
+            return false;
         }
         if (leg.getRoute().length < 2) {
             leg.start();
-            return;
+            return true;
         }
         this.setPhase(phaseName, Date.now() + leg.estimateRemainingMs());
-        return new Promise<void>((resolve) => {
+        await new Promise<void>((resolve) => {
             this.finishLeg = resolve;
             leg.on('routeFinished', () => resolve());
             leg.start();
         }).finally(() => {
             this.finishLeg = null;
         });
+        return this.running && !this.legInterrupted;
+    }
+
+    /** Ends the current leg where the vehicle is, also while its route is still being fetched. */
+    protected interruptLeg(): void {
+        this.legInterrupted = true;
+        this.currentLeg?.stop();
+        this.finishLeg?.();
     }
 
     protected log(message: string): void {
