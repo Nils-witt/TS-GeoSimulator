@@ -56,6 +56,8 @@ export interface Progress {
 export class SpeedProfile {
     readonly lengths: number[];
     private readonly segmentLimits: number[];
+    // Speed the router reported per segment, not limited to `maxSpeed`; null if unknown.
+    private readonly roadSpeeds: (number | null)[];
     // Highest speed when passing route[i] that still allows braking for everything ahead.
     private readonly pointLimits: number[];
 
@@ -72,10 +74,12 @@ export class SpeedProfile {
         const segments = Math.max(0, route.length - 1);
         this.lengths = [];
         this.segmentLimits = [];
+        this.roadSpeeds = [];
         for (let i = 0; i < segments; i++) {
             this.lengths.push(haversineDistance(route[i], route[i + 1]));
-            const road = roadSpeeds[i];
-            this.segmentLimits.push(Number.isFinite(road) && road > 0 ? Math.min(maxSpeed, road) : maxSpeed);
+            const road = Number.isFinite(roadSpeeds[i]) && roadSpeeds[i] > 0 ? roadSpeeds[i] : null;
+            this.roadSpeeds.push(road);
+            this.segmentLimits.push(road == null ? maxSpeed : Math.min(maxSpeed, road));
         }
 
         // Standing still at both ends; otherwise no faster than the adjacent segments and the corner allow.
@@ -91,6 +95,11 @@ export class SpeedProfile {
             const reachable = Math.sqrt(this.pointLimits[i + 1] ** 2 + 2 * dynamics.deceleration * this.lengths[i]);
             this.pointLimits[i] = Math.min(this.pointLimits[i], reachable);
         }
+    }
+
+    /** Speed the road allows on segment `index` (m/s), regardless of the vehicle's maximum; null if unknown. */
+    roadSpeedAt(index: number): number | null {
+        return this.roadSpeeds[index] ?? null;
     }
 
     isFinished(progress: Progress): boolean {

@@ -1,10 +1,12 @@
 import {AbstractSimulator} from './AbstractSimulator';
-import {LatLonPosition} from '../Types';
+import {LatLonPosition, Motion} from '../Types';
 import {ApplicationLogger} from '../utils/Logger';
 import {getFormattedDate} from '../utils/Helpers';
 import {bearingBetween, offsetPosition} from '../utils/Geo';
 import {RouteFinishedEvent} from '../events/Events';
 import {dynamicsFor, Progress, SpeedProfile} from './SpeedProfile';
+
+export const DEFAULT_SPEED_MPS = 10;
 
 export interface RouteSimulatorOptions {
     serverUrl?: string; // e.g. https://router.project-osrm.org/route/v1
@@ -52,7 +54,7 @@ export class RouteSimulator extends AbstractSimulator {
         this.options = {
             serverUrl: options.serverUrl ?? 'https://router.project-osrm.org/route/v1',
             profile: options.profile ?? 'driving',
-            speedMps: options.speedMps ?? 10,
+            speedMps: options.speedMps ?? DEFAULT_SPEED_MPS,
             updateIntervalMs: options.updateIntervalMs ?? 1000,
             maxRetries: options.maxRetries ?? 3,
             fetchTimeoutMs: options.fetchTimeoutMs ?? 10000,
@@ -97,7 +99,7 @@ export class RouteSimulator extends AbstractSimulator {
             return;
         }
         this.progress = {index: 0, offset: 0, speed: 0};
-        this.setPosition(this.getRoute()[0], {speed: 0, course: this.segmentCourse(0)});
+        this.setPosition(this.getRoute()[0], this.motionAtStart());
 
         ApplicationLogger.info('Starting simulation.', {service: this.constructor.name, id: this.getId()});
 
@@ -204,13 +206,22 @@ export class RouteSimulator extends AbstractSimulator {
         return index < route.length - 1 ? bearingBetween(route[index], route[index + 1]) : null;
     }
 
+    /** Standing still at the start of the route. */
+    private motionAtStart(): Motion {
+        return {speed: 0, course: this.segmentCourse(0), roadSpeed: this.profile?.roadSpeedAt(0) ?? null};
+    }
+
+    getMaxSpeed(): number {
+        return this.options.speedMps;
+    }
+
     private describe(phase: string, phaseEndsAt: number | null): void {
         this.setDetails({
             phase,
             phaseStartedAt: Date.now(),
             phaseEndsAt,
             places: {Destination: this.endPos},
-            stats: {'Max speed': `${Math.round(this.options.speedMps * 3.6)} km/h`},
+            stats: {},
             paused: false,
             remainingMs: null,
             controls: [],
@@ -234,7 +245,7 @@ export class RouteSimulator extends AbstractSimulator {
             const position = offsetPosition(from, offset, bearingBetween(from, to));
             // The course of a great circle changes along it, so take it at the new position.
             const course = offset > 0 ? bearingBetween(position, to) : this.segmentCourse(index);
-            this.setPosition(position, {speed, course});
+            this.setPosition(position, {speed, course, roadSpeed: profile.roadSpeedAt(index)});
             return;
         }
 
@@ -246,7 +257,7 @@ export class RouteSimulator extends AbstractSimulator {
                 id: this.getId(),
             });
             this.progress = {index: 0, offset: 0, speed: 0};
-            this.setPosition(route[0], {speed: 0, course: this.segmentCourse(0)});
+            this.setPosition(route[0], this.motionAtStart());
             return;
         }
         ApplicationLogger.info('Route simulation finished.', {service: this.constructor.name, id: this.getId()});

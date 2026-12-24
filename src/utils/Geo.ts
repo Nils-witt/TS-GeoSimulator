@@ -68,6 +68,11 @@ export function motionOf(position: LatLonPosition | null): {speed: number | null
     return {speed: null, course: null};
 }
 
+/** Speed the road allows at a simulator position (m/s); null if unknown. */
+export function roadSpeedOf(position: LatLonPosition | null): number | null {
+    return (position as SimulatedPosition | null)?.roadSpeed ?? null;
+}
+
 /** A uniformly random position in the box spanned by two corners; a missing corner falls back to DEFAULT_POSITION. */
 export function randomPositionInBox(corner1?: LatLonPosition, corner2?: LatLonPosition): LatLonPosition {
     const a = corner1 ?? DEFAULT_POSITION;

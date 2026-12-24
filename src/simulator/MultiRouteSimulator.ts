@@ -1,7 +1,7 @@
 import {AbstractSimulator, ControlError} from './AbstractSimulator';
 import {LatLonPosition, SimulatedPosition, SimulatorAction, SimulatorCommand} from '../Types';
 import {ApplicationLogger} from '../utils/Logger';
-import {RouteSimulator, RouteSimulatorOptions} from './RouteSimulator';
+import {DEFAULT_SPEED_MPS, RouteSimulator, RouteSimulatorOptions} from './RouteSimulator';
 import {randomPositionInBox} from '../utils/Geo';
 import {PositionUpdateEvent, RouteEvent} from '../events/Events';
 
@@ -53,6 +53,10 @@ export abstract class MultiRouteSimulator<O extends MultiRouteSimulatorOptions> 
         // Let a pending wait or leg return, so the simulation loop ends.
         this.endWait();
         this.finishLeg?.();
+    }
+
+    getMaxSpeed(): number {
+        return this.options.routeSimulatorOptions.speedMps ?? DEFAULT_SPEED_MPS;
     }
 
     /** Places and stats of the subclass, shown with the current phase. */
@@ -148,7 +152,7 @@ export abstract class MultiRouteSimulator<O extends MultiRouteSimulatorOptions> 
         wait.timer = setTimeout(() => this.endWait(), wait.remainingMs);
     }
 
-    private endWait(): void {
+    protected endWait(): void {
         const wait = this.wait;
         if (!wait) return;
         if (wait.timer) clearTimeout(wait.timer);
@@ -174,7 +178,7 @@ export abstract class MultiRouteSimulator<O extends MultiRouteSimulatorOptions> 
             const position = (
                 event as PositionUpdateEvent<AbstractSimulator>
             ).getPosition() as SimulatedPosition | null;
-            this.setPosition(position, position ? {speed: position.speed, course: position.course} : undefined);
+            this.setPosition(position, position ?? undefined);
         });
         leg.on('routeUpdate', (event) => {
             this.setRoute((event as RouteEvent<AbstractSimulator>).getRoute());

@@ -81,12 +81,14 @@ export class GeoSimulator {
 
     /** Records an alarm and passes it to the vehicle whose ID is the unit ID. */
     private receiveAlarm(unitId: string, alarm: Alarm): void {
-        if (!this.liveState.recordAlarm(unitId, alarm)) {
-            return;
-        }
+        const isLast = this.liveState.recordAlarm(unitId, alarm);
         const key = unitId.toLowerCase();
         const vehicle = [...this.vehicles.values()].find((v) => v.getId().toLowerCase() === key);
-        if (vehicle) {
+        if (!isLast) {
+            // Already known, e.g. replayed after a restart, or not the unit's last alarm. The latter can still be a
+            // change of an alarm that the vehicle is responding to.
+            vehicle?.correctAlarm(alarm);
+        } else if (vehicle) {
             vehicle.receiveAlarm(alarm);
         } else {
             this.undeliveredAlarms.set(key, alarm);

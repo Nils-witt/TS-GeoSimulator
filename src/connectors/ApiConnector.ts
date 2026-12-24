@@ -43,15 +43,9 @@ interface ApiStatus {
     timestamp: string;
 }
 
-interface ApiLoginResponse {
-    token: string;
-    tokenType: 'Bearer';
-    expiresAt: string;
-}
-
 export class ApiConnector extends AbstractExporter implements UnitIngestor {
     private apiUrl: string;
-    private apiToken: string;
+    private readonly apiToken: string;
     private units: Record<string, Unit> = {};
 
     private eventSocket: WebSocket | null = null;
@@ -146,21 +140,10 @@ export class ApiConnector extends AbstractExporter implements UnitIngestor {
         }
     }
 
-    public async login(username: string, password: string): Promise<string> {
-        const data = (await this.callApi('/auth/login', 'POST', {username, password}, false)) as ApiLoginResponse;
-        this.apiToken = data.token;
-        return data.token;
-    }
-
-    public async logout(): Promise<void> {
-        await this.callApi('/auth/logout', 'POST');
-        this.apiToken = '';
-    }
-
     /** Calls the API; the connector's status follows the outcome of the latest call. */
-    private async callApi(path: string, method: string, body?: object, authenticate = true): Promise<object | null> {
+    private async callApi(path: string, method: string, body?: object): Promise<object | null> {
         try {
-            const result = await this.request(path, method, body, authenticate);
+            const result = await this.request(path, method, body);
             this.setStatus('connected');
             return result;
         } catch (e) {
@@ -171,9 +154,9 @@ export class ApiConnector extends AbstractExporter implements UnitIngestor {
         }
     }
 
-    private async request(path: string, method: string, body?: object, authenticate = true): Promise<object | null> {
+    private async request(path: string, method: string, body?: object): Promise<object | null> {
         const headers = new Headers();
-        if (authenticate && this.apiToken) {
+        if (this.apiToken) {
             headers.append('Authorization', `Bearer ${this.apiToken}`);
         }
 

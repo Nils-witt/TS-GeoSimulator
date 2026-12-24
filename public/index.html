@@ -605,7 +605,8 @@
             const fmtTime = (ts) => new Date(ts).toLocaleTimeString();
             const fmtDateTime = (ts) => new Date(ts).toLocaleString();
             const fmtCoord = (p) => (p ? `${p.latitude.toFixed(5)}, ${p.longitude.toFixed(5)}` : '—');
-            const fmtSpeed = (p) => (p?.speed == null ? '—' : `${Math.round(p.speed * 3.6)} km/h`);
+            const fmtMps = (mps) => (mps == null ? '—' : `${Math.round(mps * 3.6)} km/h`);
+            const fmtSpeed = (p) => fmtMps(p?.speed);
             const fmtCourse = (p) => (p?.course == null ? '—' : `${Math.round(p.course) % 360}°`);
             const fmtDuration = (ms) => {
                 const s = Math.round(ms / 1000);
@@ -681,7 +682,7 @@
                 const v = vehicles.get(selectedId);
                 // The simulator's places are drawn on top: the emergency can be at the last alarm.
                 const places = {
-                    ...(v?.lastAlarm && {'Last alarm': v.lastAlarm.position}),
+                    ...(v?.lastAlarm && v.lastAlarm.abortedAt == null && {'Last alarm': v.lastAlarm.position}),
                     ...v?.details?.places,
                 };
                 for (const [label, p] of Object.entries(places)) {
@@ -728,7 +729,7 @@
                                         ? `${esc(v.details.phase)}${v.details.paused ? ' · paused' : v.details.phaseEndsAt ? ` · ${countdown(v.details.phaseEndsAt)}` : ''}`
                                         : `${esc(info.label)} · ${esc(v.simulator ?? '')}`
                                 }</div>
-                                ${v.lastAlarm ? `<div class="v-sub v-alarm" title="Last alarm">🔔 ${esc(v.lastAlarm.title)} · ${fmtDateTime(v.lastAlarm.timestamp)}</div>` : ''}
+                                ${v.lastAlarm ? `<div class="v-sub v-alarm" title="Last alarm">🔔 ${esc(v.lastAlarm.title)} · ${fmtDateTime(v.lastAlarm.timestamp)}${v.lastAlarm.abortedAt == null ? '' : ' · aborted'}</div>` : ''}
                             </span>
                         </li>`;
                     })
@@ -798,6 +799,8 @@
                         <dt>Status</dt><dd>${v.status ?? '?'} · ${esc(info.label)}</dd>
                         <dt>Position</dt><dd>${fmtCoord(v.position)}</dd>
                         <dt>Speed</dt><dd>${fmtSpeed(v.position)} · ${fmtCourse(v.position)}</dd>
+                        <dt title="Speed the road allows at the current position, as reported by the router">Allowed</dt><dd>${fmtMps(v.position?.roadSpeed)}</dd>
+                        <dt title="Configured maximum speed, which the unit never exceeds">Unit cap</dt><dd>${fmtMps(v.maxSpeed)}</dd>
                         <dt>Route</dt><dd>${v.route?.length ?? 0} points · ${remaining}</dd>
                         <dt>Updated</dt><dd>${fmtDateTime(v.updatedAt)}</dd>
                     </dl>
@@ -823,6 +826,7 @@
                     <dl>
                         <dt>Title</dt><dd>${esc(a.title)}</dd>
                         <dt>Raised</dt><dd>${fmtDateTime(a.timestamp)}</dd>
+                        ${a.abortedAt == null ? '' : `<dt>Aborted</dt><dd>${fmtDateTime(a.abortedAt)}${a.abortReason ? ` · ${esc(a.abortReason)}` : ''}</dd>`}
                         ${a.address ? `<dt>Address</dt><dd>${esc(a.address)}</dd>` : ''}
                         <dt>Location</dt><dd><span class="place-link" data-lat="${latitude}" data-lon="${longitude}">${fmtCoord(a.position)}</span></dd>
                         ${a.referenceId ? `<dt>Reference</dt><dd>${esc(a.referenceId)}</dd>` : ''}
@@ -1075,6 +1079,7 @@
                                   longitude: data.longitude,
                                   speed: data.speed,
                                   course: data.course,
+                                  roadSpeed: data.roadSpeed,
                               };
                     if (selected && history) history.positions.push(data);
                 } else if (type === 'status') {

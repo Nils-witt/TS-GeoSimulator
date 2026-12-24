@@ -65,15 +65,16 @@ applied immediately: only the affected connector or vehicle is restarted. Disabl
 Alarms
 
 An `AlarmConnector` receives the alarms of a [TMD-Units](https://github.com/Nils-witt/TMD-units) server (`url`: the
-server root) over its alarm stream. As `token`, use an API token of an **Alarm receiver** service account (Users page,
-**Only receive alarms**). The web UI shows the last alarm on every vehicle whose ID equals the alarmed unit's ID; the
+server root) over its notification stream (`/api/notifications/events`), with the updates and aborts of their missions.
+As `token`, use an API token of a **Notification receiver** service account (Users page, **Only receive
+notifications**). The web UI shows the last alarm on every vehicle whose ID equals the alarmed unit's ID; the
 connector does not have to be selected on the vehicle. Last alarms are kept in the database. After a restart or a lost
 connection, the alarms missed in the last 24 hours are fetched.
 
 A vehicle with the `EmergencyDispatchSimulator` waits at its home station until it receives an alarm, drives to the
 alarm's location, stays there for a random time and returns. An alarm received on the way home is responded to right
-away, one received during a dispatch afterwards. If the location of the current alarm is corrected, the vehicle is
-rerouted. Alarms raised more than 30 minutes ago are shown but not responded to. **Set next destination** dispatches
+away, one received during a dispatch afterwards. If the location of the current alarm changes, the vehicle drives on to
+the new one, also from the scene. If the alarm is aborted, it returns home or responds to the next alarm. Alarms raised more than 30 minutes ago are shown but not responded to. **Set next destination** dispatches
 the vehicle without an alarm.
 
 Web UI

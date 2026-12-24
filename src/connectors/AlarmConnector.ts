@@ -1,17 +1,18 @@
 /*
  * AlarmConnector.ts
  * -----------------
- * Receives the alarms of a TMD-Units server (https://github.com/Nils-witt/TMD-units, docs/user/alarms.md).
+ * Receives the alarms of a TMD-Units server (https://github.com/Nils-witt/TMD-units, docs/user/notifications.md).
  * Exports: AlarmConnector
- * Purpose: follow the WebSocket /api/alarms/events and pass every alarm on. The token of an alarm receiver
- * ("Only receive alarms" service account) is sufficient. After a lost connection, missed alarms are replayed.
+ * Purpose: follow the WebSocket /api/notifications/events and pass on every alarm, also when its mission is updated
+ * or aborted. The token of a notification receiver ("Only receive notifications" service account) is sufficient.
+ * After a lost connection, missed notifications are replayed.
  */
 
 import {WebSocket} from 'ws';
-import {Alarm} from '../Types';
 import {ApplicationLogger} from '../utils/Logger';
 import {AbstractConnector} from './AbstractConnector';
 import {AlarmIngestor, AlarmListener} from './Ingestor';
+import {MissionNotification, MissionTracker} from './MissionTracker';
 
 // The server replays at most the last 24 hours.
 const MAX_REPLAY_MS = 24 * 60 * 60 * 1000;
@@ -20,8 +21,10 @@ const HANDSHAKE_TIMEOUT_MS = 10_000;
 const PING_TIMEOUT_MS = 75_000;
 const MAX_RECONNECT_DELAY_MS = 60_000;
 
-/** Parses a message of the alarm stream. Returns null if it is not a valid alarm. */
-function parseAlarm(raw: string): {unitId: string; alarm: Alarm} | null {
+const KINDS = ['alarm', 'mission_update', 'mission_abort'] as const;
+
+/** Parses a message of the notification stream. Returns null if it is not a valid notification of a known kind. */
+function parseNotification(raw: string): {unitId: string; notification: MissionNotification} | null {
     let message;
     try {
         message = JSON.parse(raw);
@@ -29,35 +32,33 @@ function parseAlarm(raw: string): {unitId: string; alarm: Alarm} | null {
         return null;
     }
     const unitId = message?.unit?.id;
-    const a = message?.alarm;
-    if (message?.type !== 'alarm' || typeof unitId !== 'string' || typeof a?.id !== 'string') {
-        return null;
-    }
-    const timestamp = Date.parse(a.timestamp);
-    const updatedAt = Date.parse(a.updatedAt);
-    if (
-        typeof a.title !== 'string' ||
-        !Number.isFinite(a.lat) ||
-        !Number.isFinite(a.lon) ||
-        Number.isNaN(timestamp) ||
-        Number.isNaN(updatedAt)
-    ) {
+    const n = message?.notification;
+    if (message?.type !== 'notification' || typeof unitId !== 'string' || typeof n?.id !== 'string') {
         return null;
     }
     const text = (value: unknown) => (typeof value === 'string' ? value : null);
-    return {
-        unitId,
-        alarm: {
-            id: a.id,
-            title: a.title,
-            address: text(a.address),
-            details: text(a.details),
-            referenceId: text(a.referenceId),
-            position: {latitude: a.lat, longitude: a.lon},
-            timestamp,
-            updatedAt,
-        },
+    const notification: MissionNotification = {
+        id: n.id,
+        kind: n.kind,
+        title: text(n.title),
+        address: text(n.address),
+        details: text(n.details),
+        referenceId: text(n.referenceId),
+        position: Number.isFinite(n.lat) && Number.isFinite(n.lon) ? {latitude: n.lat, longitude: n.lon} : null,
+        timestamp: Date.parse(n.timestamp),
+        updatedAt: Date.parse(n.updatedAt),
     };
+    const {kind, title, position, referenceId, timestamp, updatedAt} = notification;
+    if (
+        !KINDS.includes(kind) ||
+        Number.isNaN(timestamp) ||
+        Number.isNaN(updatedAt) ||
+        (kind === 'alarm' ? !position : referenceId == null) ||
+        (kind !== 'mission_abort' && title == null)
+    ) {
+        return null;
+    }
+    return {unitId, notification};
 }
 
 export class AlarmConnector extends AbstractConnector implements AlarmIngestor {
@@ -68,6 +69,7 @@ export class AlarmConnector extends AbstractConnector implements AlarmIngestor {
     private reconnectTimer: NodeJS.Timeout | null = null;
     private pingTimer: NodeJS.Timeout | null = null;
     private failedAttempts = 0;
+    private readonly missions = new MissionTracker();
     // Newest `updatedAt` received, from which the server replays after a reconnect.
     private newestUpdate = 0;
     private listener: AlarmListener | null = null;
@@ -78,7 +80,7 @@ export class AlarmConnector extends AbstractConnector implements AlarmIngestor {
         super(id);
         // Accept both the server root and the /api base, like the ApiConnector.
         const base = url.replace(/\/+$/, '').replace(/\/api$/, '');
-        this.url = `${base.replace(/^http/i, 'ws')}/api/alarms/events`;
+        this.url = `${base.replace(/^http/i, 'ws')}/api/notifications/events`;
         this.token = token;
     }
 
@@ -96,7 +98,7 @@ export class AlarmConnector extends AbstractConnector implements AlarmIngestor {
 
     connect(): void {
         const since = Math.max(this.newestUpdate, Date.now() - MAX_REPLAY_MS);
-        const socket = new WebSocket(`${this.url}?since=${new Date(since).toISOString()}`, {
+        const socket = new WebSocket(`${this.url}?kinds=${KINDS.join(',')}&since=${new Date(since).toISOString()}`, {
             headers: {Authorization: `Bearer ${this.token}`},
             handshakeTimeout: HANDSHAKE_TIMEOUT_MS,
         });
@@ -148,13 +150,17 @@ export class AlarmConnector extends AbstractConnector implements AlarmIngestor {
     }
 
     private receive(raw: string): void {
-        const parsed = parseAlarm(raw);
+        const parsed = parseNotification(raw);
         if (!parsed) {
             ApplicationLogger.warn('Ignoring an invalid message on the alarm stream.', this.logMeta());
             return;
         }
-        const {unitId, alarm} = parsed;
-        this.newestUpdate = Math.max(this.newestUpdate, alarm.updatedAt);
+        const {unitId, notification} = parsed;
+        this.newestUpdate = Math.max(this.newestUpdate, notification.updatedAt);
+        const alarm = this.missions.apply(unitId, notification);
+        if (!alarm) {
+            return;
+        }
         if (this.listener) {
             this.listener(unitId, alarm);
         } else {
