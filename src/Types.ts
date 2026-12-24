@@ -40,9 +40,9 @@ export interface SimulatorDetails {
     controls: SimulatorAction[];
 }
 
-/** An alarm sent to a unit by an external system, e.g. a dispatch system. */
+/** An alarm sent to a unit by an external system, e.g. a dispatch system, including later changes of its mission. */
 export interface Alarm {
-    // Stays the same when the sender corrects the alarm.
+    // Stays the same when the sender corrects, updates or aborts the alarm.
     id: string;
     title: string;
     address: string | null;
@@ -53,6 +53,9 @@ export interface Alarm {
     // When the alarm was raised and last updated (ms since epoch).
     timestamp: number;
     updatedAt: number;
+    // When the unit was called off and why; null while the alarm is active.
+    abortedAt: number | null;
+    abortReason: string | null;
 }
 
 /** Commands to steer a running simulation from the web UI. */

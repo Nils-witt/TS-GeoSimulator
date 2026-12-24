@@ -10,6 +10,8 @@ export interface EmergencyDispatchSimulatorOptions extends MultiRouteSimulatorOp
 interface Dispatch {
     alarm: Alarm | null;
     position: LatLonPosition;
+    // The vehicle was called off.
+    aborted?: boolean;
 }
 
 // Random waiting time, in seconds.
@@ -20,6 +22,7 @@ const MAX_ALARM_AGE_MS = 30 * 60 * 1000;
 /**
  * Waits at home for an alarm, drives to its location, waits there and returns home (status 2 → 3 → 4 → 1 → 2).
  * An alarm received on the way home is responded to right away, one received during a dispatch after it.
+ * It drives on if the location of the alarm changes, and turns around if the alarm is aborted.
  * A destination set through control() is treated like an alarm.
  */
 export class EmergencyDispatchSimulator extends MultiRouteSimulator<EmergencyDispatchSimulatorOptions> {
@@ -53,16 +56,15 @@ export class EmergencyDispatchSimulator extends MultiRouteSimulator<EmergencyDis
     }
 
     override receiveAlarm(alarm: Alarm): void {
-        if (this.current?.alarm?.id === alarm.id) {
-            this.correctCurrent(this.current, alarm);
+        if (this.correctAlarm(alarm)) {
+            return;
+        }
+        if (alarm.abortedAt != null) {
+            // The unit is alarmed again if the mission is reopened.
+            this.handled.delete(alarm.id);
             return;
         }
         if (this.handled.has(alarm.id)) {
-            return;
-        }
-        const queued = this.queue.findIndex((a) => a.id === alarm.id);
-        if (queued >= 0) {
-            this.queue[queued] = alarm;
             return;
         }
         if (Date.now() - alarm.timestamp > MAX_ALARM_AGE_MS) {
@@ -75,17 +77,66 @@ export class EmergencyDispatchSimulator extends MultiRouteSimulator<EmergencyDis
         this.dispatchIfAvailable();
     }
 
-    /** Applies a correction of the alarm being responded to; a new location changes the route. */
+    override correctAlarm(alarm: Alarm): boolean {
+        const current = this.current;
+        if (current?.alarm?.id === alarm.id && !current.aborted) {
+            // Replayed alarms can be older than what is known.
+            if (alarm.updatedAt < current.alarm.updatedAt) {
+                return true;
+            }
+            if (alarm.abortedAt != null) {
+                this.abortCurrent(current, alarm);
+            } else {
+                this.correctCurrent(current, alarm);
+            }
+            return true;
+        }
+        const queued = this.queue.findIndex((a) => a.id === alarm.id);
+        if (queued < 0) {
+            return false;
+        }
+        if (alarm.updatedAt < this.queue[queued].updatedAt) {
+            return true;
+        }
+        if (alarm.abortedAt != null) {
+            this.log(`Queued alarm "${alarm.title}" was aborted.`);
+            this.queue.splice(queued, 1);
+        } else {
+            this.queue[queued] = alarm;
+        }
+        this.publishDetails();
+        return true;
+    }
+
+    /** Calls the vehicle off, on the way or on scene. */
+    private abortCurrent(current: Dispatch, alarm: Alarm): void {
+        this.log(`Alarm "${alarm.title}" was aborted.`);
+        current.alarm = alarm;
+        current.aborted = true;
+        this.handled.delete(alarm.id);
+        this.leave();
+    }
+
+    /** Applies a correction of the alarm being responded to; the vehicle drives on to a new location. */
     private correctCurrent(current: Dispatch, alarm: Alarm): void {
         const {latitude, longitude} = current.position;
         const moved = alarm.position.latitude !== latitude || alarm.position.longitude !== longitude;
         current.alarm = alarm;
-        if (moved && this.activity === 'responding') {
+        if (moved) {
             this.log('The location of the alarm changed, rerouting.');
             current.position = alarm.position;
-            this.interruptLeg();
+            this.leave();
         }
         this.publishDetails();
+    }
+
+    /** Ends the drive to the current location or the stay there. */
+    private leave(): void {
+        if (this.activity === 'onScene') {
+            this.endWait();
+        } else {
+            this.interruptLeg();
+        }
     }
 
     private dispatchIfAvailable(): void {
@@ -133,7 +184,7 @@ export class EmergencyDispatchSimulator extends MultiRouteSimulator<EmergencyDis
                 continue;
             }
             await this.respond(dispatch, home);
-            // The next alarm is responded to from the scene.
+            // The next alarm is responded to from where the vehicle is.
             if (this.running && !this.hasNextDispatch()) {
                 await this.returnHome(home);
             }
@@ -142,24 +193,28 @@ export class EmergencyDispatchSimulator extends MultiRouteSimulator<EmergencyDis
 
     private async respond(dispatch: Dispatch, home: LatLonPosition): Promise<void> {
         this.current = dispatch;
-        this.activity = 'responding';
         this.dispatches++;
-        this.log(`Dispatching to location: ${dispatch.position.latitude}, ${dispatch.position.longitude}`);
-        this.setStatus(3);
         const dispatchedAt = Date.now();
-        // Interrupted if the location was corrected.
-        let arrived = false;
-        while (this.running && !arrived) {
-            arrived = await this.runLeg(this.getPosition() ?? home, dispatch.position, 'Responding to emergency');
+        let destination: LatLonPosition | null = null;
+        let reached = false;
+        // Drives on if the location is corrected, on the way or on scene.
+        while (this.running && !dispatch.aborted && destination !== dispatch.position) {
+            destination = dispatch.position;
+            this.log(`Dispatching to location: ${destination.latitude}, ${destination.longitude}`);
+            this.activity = 'responding';
+            if (this.getStatus() !== 3) this.setStatus(3);
+            const arrived = await this.runLeg(this.getPosition() ?? home, destination, 'Responding to emergency');
+            if (!arrived || dispatch.aborted || destination !== dispatch.position) {
+                continue;
+            }
+            if (!reached) {
+                this.lastResponseMs = Date.now() - dispatchedAt;
+                reached = true;
+            }
+            this.activity = 'onScene';
+            this.setStatus(4);
+            await this.waitPhase('On scene', randomInt(...TIME_ON_SCENE_SECONDS) * 1000);
         }
-        if (!this.running) {
-            return;
-        }
-        this.lastResponseMs = Date.now() - dispatchedAt;
-
-        this.activity = 'onScene';
-        this.setStatus(4);
-        await this.waitPhase('On scene', randomInt(...TIME_ON_SCENE_SECONDS) * 1000);
         this.current = null;
     }
 

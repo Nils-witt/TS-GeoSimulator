@@ -682,7 +682,7 @@
                 const v = vehicles.get(selectedId);
                 // The simulator's places are drawn on top: the emergency can be at the last alarm.
                 const places = {
-                    ...(v?.lastAlarm && {'Last alarm': v.lastAlarm.position}),
+                    ...(v?.lastAlarm && v.lastAlarm.abortedAt == null && {'Last alarm': v.lastAlarm.position}),
                     ...v?.details?.places,
                 };
                 for (const [label, p] of Object.entries(places)) {
@@ -729,7 +729,7 @@
                                         ? `${esc(v.details.phase)}${v.details.paused ? ' · paused' : v.details.phaseEndsAt ? ` · ${countdown(v.details.phaseEndsAt)}` : ''}`
                                         : `${esc(info.label)} · ${esc(v.simulator ?? '')}`
                                 }</div>
-                                ${v.lastAlarm ? `<div class="v-sub v-alarm" title="Last alarm">🔔 ${esc(v.lastAlarm.title)} · ${fmtDateTime(v.lastAlarm.timestamp)}</div>` : ''}
+                                ${v.lastAlarm ? `<div class="v-sub v-alarm" title="Last alarm">🔔 ${esc(v.lastAlarm.title)} · ${fmtDateTime(v.lastAlarm.timestamp)}${v.lastAlarm.abortedAt == null ? '' : ' · aborted'}</div>` : ''}
                             </span>
                         </li>`;
                     })
@@ -826,6 +826,7 @@
                     <dl>
                         <dt>Title</dt><dd>${esc(a.title)}</dd>
                         <dt>Raised</dt><dd>${fmtDateTime(a.timestamp)}</dd>
+                        ${a.abortedAt == null ? '' : `<dt>Aborted</dt><dd>${fmtDateTime(a.abortedAt)}${a.abortReason ? ` · ${esc(a.abortReason)}` : ''}</dd>`}
                         ${a.address ? `<dt>Address</dt><dd>${esc(a.address)}</dd>` : ''}
                         <dt>Location</dt><dd><span class="place-link" data-lat="${latitude}" data-lon="${longitude}">${fmtCoord(a.position)}</span></dd>
                         ${a.referenceId ? `<dt>Reference</dt><dd>${esc(a.referenceId)}</dd>` : ''}

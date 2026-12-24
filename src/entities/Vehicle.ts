@@ -81,9 +81,14 @@ export class Vehicle extends AbstractEntity {
         this.simulator.control(command);
     }
 
-    /** Passes a new or corrected alarm of this vehicle to the simulator. */
+    /** Passes a new, corrected or aborted alarm of this vehicle to the simulator. */
     public receiveAlarm(alarm: Alarm): void {
         this.simulator.receiveAlarm(alarm);
+    }
+
+    /** Passes a change of an alarm to the simulator, without responding to the alarm if it is unknown there. */
+    public correctAlarm(alarm: Alarm): void {
+        this.simulator.correctAlarm(alarm);
     }
 
     public getDetails(): SimulatorDetails | null {

@@ -152,7 +152,7 @@ export abstract class MultiRouteSimulator<O extends MultiRouteSimulatorOptions> 
         wait.timer = setTimeout(() => this.endWait(), wait.remainingMs);
     }
 
-    private endWait(): void {
+    protected endWait(): void {
         const wait = this.wait;
         if (!wait) return;
         if (wait.timer) clearTimeout(wait.timer);

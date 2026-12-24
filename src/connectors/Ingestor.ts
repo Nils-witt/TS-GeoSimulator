@@ -24,7 +24,7 @@ export type AlarmListener = (unitId: string, alarm: Alarm) => void;
 /** Incoming data: a connector that receives the alarms sent to units. */
 export interface AlarmIngestor {
     /**
-     * Sets the receiver of all alarms, including those that arrived before it was set. An alarm can be passed on
+     * Sets the receiver of all alarms, new, corrected and aborted, including those that arrived before it was set. An alarm can be passed on
      * more than once, and in any order. Nothing is passed on after disconnect().
      */
     setAlarmListener(listener: AlarmListener): void;

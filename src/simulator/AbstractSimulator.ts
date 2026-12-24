@@ -62,9 +62,17 @@ export abstract class AbstractSimulator extends Emitter {
         throw new ControlError(`${this.constructor.name} cannot be controlled.`);
     }
 
-    /** Called with every new or corrected alarm of the vehicle. Most simulators do not react to alarms. */
+    /** Called with every new, corrected or aborted alarm of the vehicle. Most simulators do not react to alarms. */
     public receiveAlarm(_alarm: Alarm): void {
         /* Ignored by default. */
+    }
+
+    /**
+     * Applies a correction or abort of an alarm that the simulator is responding to or going to.
+     * Returns false if there is none with this ID.
+     */
+    public correctAlarm(_alarm: Alarm): boolean {
+        return false;
     }
 
     protected setDetails(details: SimulatorDetails): void {
