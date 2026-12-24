@@ -8,7 +8,7 @@
  * GET    /api/connectors/:id   stored config of one connector
  * PUT    /api/connectors/:id   replace a connector's config and restart it with its vehicles
  * DELETE /api/connectors/:id   stop a connector, delete it and remove it from all vehicles
- * GET    /api/connectors/:id/units units known to a running ApiConnector's API, fetched fresh
+ * GET    /api/connectors/:id/units units provided by a running ingestor (e.g. ApiConnector), fetched fresh
  *                                (a vehicle sends its positions to the unit whose ID equals the vehicle ID)
  *
  * The new connector instance is set up before anything is stored, so a connector that cannot be set up
@@ -23,7 +23,7 @@ import {CONNECTOR_TYPES, isUuid, validateConnector} from '../../config/validatio
 import {createConnector} from '../../connectors/createConnector';
 import {ConnectorConfig} from '../../Types';
 import {AbstractConnector} from '../../connectors/AbstractConnector';
-import {ApiConnector} from '../../connectors/ApiConnector';
+import {isIngestor} from '../../connectors/Ingestor';
 
 export function connectorsRouter(geoSimulator: GeoSimulator, configStore: ConfigStore): Router {
     const router = Router();
@@ -112,8 +112,8 @@ export function connectorsRouter(geoSimulator: GeoSimulator, configStore: Config
             res.status(404).json({error: 'Connector is not running'});
             return;
         }
-        if (!(connector instanceof ApiConnector)) {
-            res.status(400).json({error: 'Only an ApiConnector provides units'});
+        if (!isIngestor(connector)) {
+            res.status(400).json({error: 'This connector does not provide units'});
             return;
         }
         try {

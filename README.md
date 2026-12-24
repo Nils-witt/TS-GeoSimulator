@@ -39,8 +39,11 @@ The application is an Express server (`src/index.ts`) that runs the simulations 
   vehicle config to its simulator. A vehicle's configured speed is its maximum: `SpeedProfile.ts` makes it
   accelerate from standstill, follow the road speeds reported by OSRM, slow down for corners and brake in time for
   slower sections and the destination.
-- `src/connectors/` forwards vehicle updates to external systems; `createConnector.ts` maps a connector config to
-  its connector. `LiveStateConnector.ts` is attached to every vehicle. It keeps the live state, stores the history
+- `src/connectors/` exchanges data with external systems; `createConnector.ts` maps a connector config to its
+  connector. `AbstractConnector.ts` holds only the lifecycle and status. The direction of the data is defined by two
+  interfaces, and a connector can implement both: an `Ingestor` reads units from an external system, an `Exporter`
+  forwards vehicle updates to one (extend `AbstractExporter.ts`). `ApiConnector` is both; `WebSocketConnector`,
+  `SqliteConnector` and `LiveStateConnector` are exporters. Vehicles are only attached to exporters. `LiveStateConnector.ts` is attached to every vehicle. It keeps the live state, stores the history
   in SQLite and publishes updates to the WebSocket (`src/server/websocket.ts`).
 - `src/server/app.ts` and `src/server/routes/` define the HTTP API; the web UI is served from `public/`.
 - `src/utils/` contains geo math (`Geo.ts`), the event emitter shared by entities and simulators, and logging.
@@ -81,7 +84,7 @@ API
 - `GET /api/connectors/status`: connection status per connector ID as `{"state", "message", "since"}`, where
   `state` is `connecting`, `connected`, `disconnected` or `error`. A stored connector that could not be set up at
   startup is listed as `error`. The web UI shows it on each connector card under **Config**
-- `GET /api/connectors/:id/units`: units of a running `ApiConnector`'s API (`id`, `name`, `position`,
+- `GET /api/connectors/:id/units`: units provided by a running ingestor such as `ApiConnector` (`id`, `name`, `position`,
   `updatedAt`), fetched fresh. A vehicle sends its positions to the unit whose ID equals the vehicle's ID; in the web
   UI, **Select…** next to a vehicle's Unit ID lists these units to choose from
 - `ws://<host>/api/ws`: WebSocket with live updates as `{"type": ..., "data": ...}` messages, where `type` is

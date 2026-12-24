@@ -8,7 +8,7 @@
  */
 
 import {Database} from 'sqlite';
-import {AbstractConnector} from './AbstractConnector';
+import {AbstractExporter} from './AbstractExporter';
 import {AbstractEntity} from '../entities/AbstractEntity';
 import {Vehicle} from '../entities/Vehicle';
 import {ConnectorStatus, LatLonPosition, SimulatorDetails} from '../Types';
@@ -49,7 +49,7 @@ export type LiveUpdateListener = (
     data: object,
 ) => void;
 
-export class LiveStateConnector extends AbstractConnector {
+export class LiveStateConnector extends AbstractExporter {
     private states: Map<string, VehicleSummary> = new Map<string, VehicleSummary>();
     private listeners: Set<LiveUpdateListener> = new Set<LiveUpdateListener>();
     private store: SqliteConnector;

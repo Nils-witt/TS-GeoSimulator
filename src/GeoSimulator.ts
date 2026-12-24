@@ -10,6 +10,7 @@ import {ConfigType, ConnectorStatus, SimulatorCommand, VehicleConfig} from './Ty
 import {ApplicationLogger} from './utils/Logger';
 import {Vehicle} from './entities/Vehicle';
 import {AbstractConnector} from './connectors/AbstractConnector';
+import {isExporter} from './connectors/Exporter';
 import {LiveStateConnector} from './connectors/LiveStateConnector';
 import {createConnector} from './connectors/createConnector';
 import {createSimulator} from './simulator/createSimulator';
@@ -86,12 +87,15 @@ export class GeoSimulator {
     }
 
     /**
-     * Replaces the running connector with the same ID (if any) by `connector` and attaches the given running
-     * vehicles to it.
+     * Replaces the running connector with the same ID (if any) by `connector` and, if it is an exporter, attaches
+     * the given running vehicles to it.
      */
     replaceConnector(connector: AbstractConnector, vehicleIds: string[]): void {
         this.removeConnector(connector.getId());
         this.addConnector(connector);
+        if (!isExporter(connector)) {
+            return;
+        }
         for (const id of vehicleIds) {
             const vehicle = this.vehicles.get(id);
             if (vehicle) {
@@ -110,13 +114,15 @@ export class GeoSimulator {
         // A replaced connector must not report its shutdown as the state of its successor with the same ID.
         this.statusSubscriptions.get(id)?.();
         this.statusSubscriptions.delete(id);
-        connector.detachAll();
+        if (isExporter(connector)) {
+            connector.detachAll();
+        }
         connector.disconnect();
         this.connectors.delete(id);
         return true;
     }
 
-    /** Creates a vehicle with its simulator and attaches it to its connectors, without starting it. */
+    /** Creates a vehicle with its simulator and attaches it to its exporters, without starting it. */
     async addVehicle(vehicleConfig: VehicleConfig): Promise<void> {
         if (this.vehicles.has(vehicleConfig.id)) {
             ApplicationLogger.warn(`Vehicle with ID ${vehicleConfig.id} already exists. Skipping addition.`, LOG_META);
@@ -135,7 +141,10 @@ export class GeoSimulator {
         this.vehicles.set(vehicle.getId(), vehicle);
         this.liveState.attachEntity(vehicle);
         for (const connId of vehicleConfig.connectors) {
-            this.connectors.get(connId)?.attachEntity(vehicle);
+            const connector = this.connectors.get(connId);
+            if (connector && isExporter(connector)) {
+                connector.attachEntity(vehicle);
+            }
         }
         await vehicle.setup();
     }
@@ -147,7 +156,7 @@ export class GeoSimulator {
         this.liveState.notifyReloaded();
     }
 
-    /** Stops a vehicle and detaches it from all connectors. Returns false if it is not running. */
+    /** Stops a vehicle and detaches it from all exporters. Returns false if it is not running. */
     removeVehicle(id: string): boolean {
         const vehicle = this.vehicles.get(id);
         if (!vehicle) {
@@ -155,7 +164,9 @@ export class GeoSimulator {
         }
         vehicle.stop();
         for (const connector of this.connectors.values()) {
-            connector.detachEntity(id);
+            if (isExporter(connector)) {
+                connector.detachEntity(id);
+            }
         }
         this.liveState.detachEntity(id);
         this.vehicles.delete(id);

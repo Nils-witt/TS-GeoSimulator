@@ -1,4 +1,4 @@
-import {AbstractConnector} from './AbstractConnector';
+import {AbstractExporter} from './AbstractExporter';
 import sqlite3 from 'sqlite3';
 import {Database, open} from 'sqlite';
 import {LatLonPosition, TimedLatLonPosition} from '../Types';
@@ -25,7 +25,7 @@ export interface RouteRecord {
     timestamp: number;
 }
 
-export class SqliteConnector extends AbstractConnector {
+export class SqliteConnector extends AbstractExporter {
     private db: Database | null = null;
     private path: string | null = null;
     // Whether this connector opened the database itself (and therefore has to close it).
