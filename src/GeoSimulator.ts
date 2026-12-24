@@ -6,7 +6,7 @@
  */
 
 import {Database} from 'sqlite';
-import {ConfigType, ConnectorStatus, SimulatorCommand, VehicleConfig} from './Types';
+import {Alarm, ConfigType, ConnectorStatus, SimulatorCommand, VehicleConfig} from './Types';
 import {ApplicationLogger} from './utils/Logger';
 import {Vehicle} from './entities/Vehicle';
 import {AbstractConnector} from './connectors/AbstractConnector';
@@ -25,6 +25,9 @@ export class GeoSimulator {
     private statusSubscriptions = new Map<string, () => void>();
     // Connectors from the stored config that could not be set up, by ID.
     private failedConnectors = new Map<string, ConnectorStatus>();
+    // Last alarm of units without a running vehicle, by lower-case unit ID. Passed on once the vehicle is added,
+    // e.g. for alarms replayed at startup before the vehicles are loaded.
+    private undeliveredAlarms = new Map<string, Alarm>();
     private liveState: LiveStateConnector;
 
     constructor(db: Database) {
@@ -72,7 +75,21 @@ export class GeoSimulator {
         );
         this.liveState.notifyConnectorStatus(id, connector.getStatus());
         if (isAlarmIngestor(connector)) {
-            connector.setAlarmListener((unitId, alarm) => this.liveState.recordAlarm(unitId, alarm));
+            connector.setAlarmListener((unitId, alarm) => this.receiveAlarm(unitId, alarm));
+        }
+    }
+
+    /** Records an alarm and passes it to the vehicle whose ID is the unit ID. */
+    private receiveAlarm(unitId: string, alarm: Alarm): void {
+        if (!this.liveState.recordAlarm(unitId, alarm)) {
+            return;
+        }
+        const key = unitId.toLowerCase();
+        const vehicle = [...this.vehicles.values()].find((v) => v.getId().toLowerCase() === key);
+        if (vehicle) {
+            vehicle.receiveAlarm(alarm);
+        } else {
+            this.undeliveredAlarms.set(key, alarm);
         }
     }
 
@@ -149,6 +166,12 @@ export class GeoSimulator {
             if (connector && isExporter(connector)) {
                 connector.attachEntity(vehicle);
             }
+        }
+        const alarmKey = vehicle.getId().toLowerCase();
+        const alarm = this.undeliveredAlarms.get(alarmKey);
+        if (alarm) {
+            this.undeliveredAlarms.delete(alarmKey);
+            vehicle.receiveAlarm(alarm);
         }
         await vehicle.setup();
     }

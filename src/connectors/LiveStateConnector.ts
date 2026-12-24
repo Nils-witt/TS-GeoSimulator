@@ -140,12 +140,15 @@ export class LiveStateConnector extends AbstractExporter {
         this.states.delete(id);
     }
 
-    /** Keeps the alarm if it is the unit's last one, and shows it on the vehicle with that ID. */
-    recordAlarm(unitId: string, alarm: Alarm): void {
+    /**
+     * Keeps the alarm if it is the unit's last one, and shows it on the vehicle with that ID.
+     * Returns false if it was ignored, because it is already known or a later alarm is.
+     */
+    recordAlarm(unitId: string, alarm: Alarm): boolean {
         const key = unitId.toLowerCase();
         const current = this.lastAlarms.get(key);
         if (current && !supersedes(alarm, current)) {
-            return;
+            return false;
         }
         this.lastAlarms.set(key, alarm);
         this.alarmWrites = this.alarmWrites
@@ -168,6 +171,7 @@ export class LiveStateConnector extends AbstractExporter {
                 this.publish('alarm', {id: state.id, alarm});
             }
         }
+        return true;
     }
 
     /** Tells subscribers that the status of the connector `id` changed. */

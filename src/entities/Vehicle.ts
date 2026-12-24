@@ -2,7 +2,7 @@ import {UUID} from 'crypto';
 import {AbstractEntity} from './AbstractEntity';
 import {ApplicationLogger} from '../utils/Logger';
 import {AbstractSimulator} from '../simulator/AbstractSimulator';
-import {LatLonPosition, SimulatorCommand, SimulatorDetails} from '../Types';
+import {Alarm, LatLonPosition, SimulatorCommand, SimulatorDetails} from '../Types';
 import {DetailsEvent, PositionUpdateEvent, StatusEvent, RouteEvent} from '../events/Events';
 
 export class Vehicle extends AbstractEntity {
@@ -79,6 +79,11 @@ export class Vehicle extends AbstractEntity {
     /** Passes a command from the web UI to the simulator. Throws a ControlError if it cannot be applied. */
     public control(command: SimulatorCommand): void {
         this.simulator.control(command);
+    }
+
+    /** Passes a new or corrected alarm of this vehicle to the simulator. */
+    public receiveAlarm(alarm: Alarm): void {
+        this.simulator.receiveAlarm(alarm);
     }
 
     public getDetails(): SimulatorDetails | null {

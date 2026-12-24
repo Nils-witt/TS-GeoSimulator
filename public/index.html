@@ -679,8 +679,11 @@
             function updatePlaces() {
                 placesLayer.clearLayers();
                 const v = vehicles.get(selectedId);
-                const places = {...v?.details?.places};
-                if (v?.lastAlarm) places['Last alarm'] = v.lastAlarm.position;
+                // The simulator's places are drawn on top: the emergency can be at the last alarm.
+                const places = {
+                    ...(v?.lastAlarm && {'Last alarm': v.lastAlarm.position}),
+                    ...v?.details?.places,
+                };
                 for (const [label, p] of Object.entries(places)) {
                     L.circleMarker([p.latitude, p.longitude], {
                         radius: 7,

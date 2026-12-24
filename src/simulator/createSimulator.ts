@@ -20,9 +20,8 @@ const FACTORIES: Record<string, (data: Data, leg: LegOptions) => AbstractSimulat
         }),
     EmergencyDispatchSimulator: (data, leg) =>
         new EmergencyDispatchSimulator({
-            coord1: data['corner1'] as LatLonPosition,
-            coord2: data['corner2'] as LatLonPosition,
-            routeSimulatorOptions: {...leg, homeLocation: data['homeLocation'] as LatLonPosition},
+            homeLocation: data['homeLocation'] as LatLonPosition,
+            routeSimulatorOptions: leg,
         }),
 };
 

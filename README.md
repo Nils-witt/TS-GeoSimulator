@@ -70,6 +70,12 @@ server root) over its alarm stream. As `token`, use an API token of an **Alarm r
 connector does not have to be selected on the vehicle. Last alarms are kept in the database. After a restart or a lost
 connection, the alarms missed in the last 24 hours are fetched.
 
+A vehicle with the `EmergencyDispatchSimulator` waits at its home station until it receives an alarm, drives to the
+alarm's location, stays there for a random time and returns. An alarm received on the way home is responded to right
+away, one received during a dispatch afterwards. If the location of the current alarm is corrected, the vehicle is
+rerouted. Alarms raised more than 30 minutes ago are shown but not responded to. **Set next destination** dispatches
+the vehicle without an alarm.
+
 Web UI
 
 Open http://127.0.0.1:8080/. It shows every vehicle's live position, status and current route on a map, plus a
@@ -85,7 +91,7 @@ API
 - `GET|DELETE /api/vehicles/:id/history`: stored positions, status changes and routes
 - `POST /api/vehicles/:id/control`: steer a running `EmergencyDispatchSimulator` or `RandomRouteSimulator`.
   Body `{"action": ...}` with `skipWait`, `extendWait` (plus `"seconds"`), `pauseWait`, `resumeWait` or
-  `setNextDestination` (plus `"position": {"latitude", "longitude"}`, or `null` for random again). The actions
+  `setNextDestination` (plus `"position": {"latitude", "longitude"}`, or `null` to clear it). The actions
   available right now are listed in the vehicle's `details.controls`; others are rejected with `409`
 - `GET|POST /api/connectors`, `GET|PUT|DELETE /api/connectors/:id`: list, add, read, replace or delete a
   connector. Connectors are identified by a UUID `id` that the server assigns on `POST`; vehicles reference

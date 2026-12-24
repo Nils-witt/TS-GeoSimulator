@@ -1,4 +1,4 @@
-import {LatLonPosition, Motion, SimulatedPosition, SimulatorCommand, SimulatorDetails} from '../Types';
+import {Alarm, LatLonPosition, Motion, SimulatedPosition, SimulatorCommand, SimulatorDetails} from '../Types';
 import {UUID} from 'crypto';
 import {randomUUID} from 'node:crypto';
 import {Emitter} from '../utils/Emitter';
@@ -60,6 +60,11 @@ export abstract class AbstractSimulator extends Emitter {
     /** Applies a command from the web UI. Throws a ControlError if it cannot be applied. */
     public control(_command: SimulatorCommand): void {
         throw new ControlError(`${this.constructor.name} cannot be controlled.`);
+    }
+
+    /** Called with every new or corrected alarm of the vehicle. Most simulators do not react to alarms. */
+    public receiveAlarm(_alarm: Alarm): void {
+        /* Ignored by default. */
     }
 
     protected setDetails(details: SimulatorDetails): void {

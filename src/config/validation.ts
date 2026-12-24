@@ -17,7 +17,7 @@ export const CONNECTOR_TYPES: Record<string, string[]> = {
 export const SIMULATOR_TYPES: Record<string, string[]> = {
     RouteSimulator: ['start', 'end'],
     RandomRouteSimulator: ['corner1', 'corner2'],
-    EmergencyDispatchSimulator: ['corner1', 'corner2', 'homeLocation'],
+    EmergencyDispatchSimulator: ['homeLocation'],
 };
 
 function isObject(value: unknown): value is Record<string, unknown> {
