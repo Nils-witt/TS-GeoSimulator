@@ -41,10 +41,12 @@ The application is an Express server (`src/index.ts`) that runs the simulations 
   slower sections and the destination.
 - `src/connectors/` exchanges data with external systems; `createConnector.ts` maps a connector config to its
   connector. `AbstractConnector.ts` holds only the lifecycle and status. The direction of the data is defined by two
-  interfaces, and a connector can implement both: an `Ingestor` reads units from an external system, an `Exporter`
-  forwards vehicle updates to one (extend `AbstractExporter.ts`). `ApiConnector` is both; `WebSocketConnector`,
-  `SqliteConnector` and `LiveStateConnector` are exporters. Vehicles are only attached to exporters. `LiveStateConnector.ts` is attached to every vehicle. It keeps the live state, stores the history
-  in SQLite and publishes updates to the WebSocket (`src/server/websocket.ts`).
+  kinds of interfaces, and a connector can implement both: an `Ingestor` receives units (`UnitIngestor`) or alarms
+  (`AlarmIngestor`) from an external system, an `Exporter` forwards vehicle updates to one (extend
+  `AbstractExporter.ts`). `ApiConnector` is both; `AlarmConnector` is an ingestor; `WebSocketConnector`,
+  `SqliteConnector` and `LiveStateConnector` are exporters. Vehicles are only attached to exporters.
+  `LiveStateConnector.ts` is attached to every vehicle. It keeps the live state, stores the history in SQLite and
+  publishes updates to the WebSocket (`src/server/websocket.ts`).
 - `src/server/app.ts` and `src/server/routes/` define the HTTP API; the web UI is served from `public/`.
 - `src/utils/` contains geo math (`Geo.ts`), the event emitter shared by entities and simulators, and logging.
 
@@ -59,6 +61,14 @@ Configuration
 
 Connectors and vehicles are stored in the database and edited in the web UI under **Config**. Each change is
 applied immediately: only the affected connector or vehicle is restarted. Disabled vehicles are stored but not run.
+
+Alarms
+
+An `AlarmConnector` receives the alarms of a [TMD-Units](https://github.com/Nils-witt/TMD-units) server (`url`: the
+server root) over its alarm stream. As `token`, use an API token of an **Alarm receiver** service account (Users page,
+**Only receive alarms**). The web UI shows the last alarm on every vehicle whose ID equals the alarmed unit's ID; the
+connector does not have to be selected on the vehicle. Last alarms are kept in the database. After a restart or a lost
+connection, the alarms missed in the last 24 hours are fetched.
 
 Web UI
 
@@ -88,4 +98,4 @@ API
   `updatedAt`), fetched fresh. A vehicle sends its positions to the unit whose ID equals the vehicle's ID; in the web
   UI, **Select…** next to a vehicle's Unit ID lists these units to choose from
 - `ws://<host>/api/ws`: WebSocket with live updates as `{"type": ..., "data": ...}` messages, where `type` is
-  `position`, `status`, `route`, `details`, `connector` (a connector's new status, with its `id`) or `reload`. Connections from other websites (foreign `Origin`) are rejected.
+  `position`, `status`, `route`, `details`, `alarm` (a vehicle's new last alarm), `connector` (a connector's new status, with its `id`) or `reload`. Connections from other websites (foreign `Origin`) are rejected.

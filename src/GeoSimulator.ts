@@ -11,6 +11,7 @@ import {ApplicationLogger} from './utils/Logger';
 import {Vehicle} from './entities/Vehicle';
 import {AbstractConnector} from './connectors/AbstractConnector';
 import {isExporter} from './connectors/Exporter';
+import {isAlarmIngestor} from './connectors/Ingestor';
 import {LiveStateConnector} from './connectors/LiveStateConnector';
 import {createConnector} from './connectors/createConnector';
 import {createSimulator} from './simulator/createSimulator';
@@ -60,7 +61,7 @@ export class GeoSimulator {
         }
     }
 
-    /** Runs a connector that is already set up; its status changes are published to the live state. */
+    /** Runs a connector that is already set up; its status changes and received alarms go to the live state. */
     addConnector(connector: AbstractConnector): void {
         const id = connector.getId();
         this.failedConnectors.delete(id);
@@ -70,6 +71,9 @@ export class GeoSimulator {
             connector.onStatusChange((status) => this.liveState.notifyConnectorStatus(id, status)),
         );
         this.liveState.notifyConnectorStatus(id, connector.getStatus());
+        if (isAlarmIngestor(connector)) {
+            connector.setAlarmListener((unitId, alarm) => this.liveState.recordAlarm(unitId, alarm));
+        }
     }
 
     /** The running connector with this ID, if any. */

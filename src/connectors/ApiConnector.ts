@@ -10,7 +10,7 @@
 
 import {Unit} from '../entities/Unit';
 import {AbstractExporter} from './AbstractExporter';
-import {Ingestor} from './Ingestor';
+import {UnitIngestor} from './Ingestor';
 import {ApplicationLogger} from '../utils/Logger';
 import {UUID} from 'crypto';
 import {LatLonPosition, TimedLatLonPosition} from '../Types';
@@ -49,7 +49,7 @@ interface ApiLoginResponse {
     expiresAt: string;
 }
 
-export class ApiConnector extends AbstractExporter implements Ingestor {
+export class ApiConnector extends AbstractExporter implements UnitIngestor {
     private apiUrl: string;
     private apiToken: string;
     private units: Record<string, Unit> = {};

@@ -9,6 +9,7 @@ import {LatLonPosition, SimulatorCommand} from '../Types';
 
 export const CONNECTOR_TYPES: Record<string, string[]> = {
     ApiConnector: ['url', 'token'],
+    AlarmConnector: ['url', 'token'],
     WebSocketConnector: ['url', 'token'],
     SqliteConnector: ['databasePath'],
 };

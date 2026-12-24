@@ -37,6 +37,21 @@ export interface SimulatorDetails {
     controls: SimulatorAction[];
 }
 
+/** An alarm sent to a unit by an external system, e.g. a dispatch system. */
+export interface Alarm {
+    // Stays the same when the sender corrects the alarm.
+    id: string;
+    title: string;
+    address: string | null;
+    details: string | null;
+    // The sender's own ID, e.g. the incident number.
+    referenceId: string | null;
+    position: LatLonPosition;
+    // When the alarm was raised and last updated (ms since epoch).
+    timestamp: number;
+    updatedAt: number;
+}
+
 /** Commands to steer a running simulation from the web UI. */
 export type SimulatorCommand =
     | {action: 'skipWait'}
