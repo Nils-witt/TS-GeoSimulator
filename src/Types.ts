@@ -13,6 +13,9 @@ export interface Motion {
     speed: number;
     // Direction of travel in degrees [0, 360), clockwise from north; null if unknown.
     course: number | null;
+    // Speed the road allows here as reported by the router, regardless of the vehicle's own maximum; missing or null
+    // if unknown or not on a route.
+    roadSpeed?: number | null;
 }
 
 export type SimulatedPosition = LatLonPosition & Motion;

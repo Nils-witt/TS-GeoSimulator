@@ -12,7 +12,7 @@ import {AbstractExporter} from './AbstractExporter';
 import {AbstractEntity} from '../entities/AbstractEntity';
 import {Vehicle} from '../entities/Vehicle';
 import {Alarm, ConnectorStatus, LatLonPosition, SimulatorDetails} from '../Types';
-import {motionOf} from '../utils/Geo';
+import {motionOf, roadSpeedOf} from '../utils/Geo';
 import {ApplicationLogger} from '../utils/Logger';
 import {PositionRecord, RouteRecord, SqliteConnector, StatusRecord} from './SqliteConnector';
 import {DetailsEvent, PositionUpdateEvent, StatusEvent, RouteEvent} from '../events/Events';
@@ -21,11 +21,23 @@ const MAX_POSITIONS = 5000;
 const MAX_STATUSES = 500;
 const MAX_ROUTES = 50;
 
-// Speed in meters per second and course in degrees from north; null if the entity reports none.
-export type LivePosition = LatLonPosition & {speed: number | null; course: number | null};
+// Speeds in meters per second and course in degrees from north; null if the entity reports none.
+export type LivePosition = LatLonPosition & {
+    speed: number | null;
+    course: number | null;
+    // What the road allows at this position.
+    roadSpeed: number | null;
+};
 
 function toLivePosition(position: LatLonPosition | null): LivePosition | null {
-    return position && {latitude: position.latitude, longitude: position.longitude, ...motionOf(position)};
+    return (
+        position && {
+            latitude: position.latitude,
+            longitude: position.longitude,
+            ...motionOf(position),
+            roadSpeed: roadSpeedOf(position),
+        }
+    );
 }
 
 export interface VehicleSummary {
@@ -34,6 +46,8 @@ export interface VehicleSummary {
     simulator: string | null;
     status: number | null;
     position: LivePosition | null;
+    // Speed the vehicle never exceeds (m/s).
+    maxSpeed: number | null;
     route: LatLonPosition[];
     details: SimulatorDetails | null;
     // The last alarm sent to the unit with the vehicle's ID.
@@ -196,6 +210,7 @@ export class LiveStateConnector extends AbstractExporter {
             simulator: null,
             status: null,
             position: toLivePosition(entity.getPosition()),
+            maxSpeed: null,
             route: [],
             details: null,
             lastAlarm: this.lastAlarms.get(entity.getId().toLowerCase()) ?? null,
@@ -204,6 +219,7 @@ export class LiveStateConnector extends AbstractExporter {
         if (entity instanceof Vehicle) {
             state.simulator = entity.getSimulatorName();
             state.status = entity.getStatus();
+            state.maxSpeed = entity.getMaxSpeed();
             state.route = entity.getRoute();
             state.details = entity.getDetails();
             // A RouteSimulator fetches its route during setup(), before connectors are attached.
@@ -228,6 +244,7 @@ export class LiveStateConnector extends AbstractExporter {
             latitude: position?.latitude ?? null,
             longitude: position?.longitude ?? null,
             ...motionOf(position),
+            roadSpeed: roadSpeedOf(position),
             timestamp,
         });
     }

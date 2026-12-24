@@ -72,6 +72,9 @@ export abstract class AbstractSimulator extends Emitter {
         this.emit(new DetailsEvent(this, details));
     }
 
+    /** Speed the vehicle never exceeds, in meters per second. */
+    abstract getMaxSpeed(): number;
+
     abstract start(): void;
 
     abstract stop(): void;

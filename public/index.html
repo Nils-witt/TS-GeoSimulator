@@ -605,7 +605,8 @@
             const fmtTime = (ts) => new Date(ts).toLocaleTimeString();
             const fmtDateTime = (ts) => new Date(ts).toLocaleString();
             const fmtCoord = (p) => (p ? `${p.latitude.toFixed(5)}, ${p.longitude.toFixed(5)}` : '—');
-            const fmtSpeed = (p) => (p?.speed == null ? '—' : `${Math.round(p.speed * 3.6)} km/h`);
+            const fmtMps = (mps) => (mps == null ? '—' : `${Math.round(mps * 3.6)} km/h`);
+            const fmtSpeed = (p) => fmtMps(p?.speed);
             const fmtCourse = (p) => (p?.course == null ? '—' : `${Math.round(p.course) % 360}°`);
             const fmtDuration = (ms) => {
                 const s = Math.round(ms / 1000);
@@ -798,6 +799,8 @@
                         <dt>Status</dt><dd>${v.status ?? '?'} · ${esc(info.label)}</dd>
                         <dt>Position</dt><dd>${fmtCoord(v.position)}</dd>
                         <dt>Speed</dt><dd>${fmtSpeed(v.position)} · ${fmtCourse(v.position)}</dd>
+                        <dt title="Speed the road allows at the current position, as reported by the router">Allowed</dt><dd>${fmtMps(v.position?.roadSpeed)}</dd>
+                        <dt title="Configured maximum speed, which the unit never exceeds">Unit cap</dt><dd>${fmtMps(v.maxSpeed)}</dd>
                         <dt>Route</dt><dd>${v.route?.length ?? 0} points · ${remaining}</dd>
                         <dt>Updated</dt><dd>${fmtDateTime(v.updatedAt)}</dd>
                     </dl>
@@ -1075,6 +1078,7 @@
                                   longitude: data.longitude,
                                   speed: data.speed,
                                   course: data.course,
+                                  roadSpeed: data.roadSpeed,
                               };
                     if (selected && history) history.positions.push(data);
                 } else if (type === 'status') {

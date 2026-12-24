@@ -90,6 +90,11 @@ export class Vehicle extends AbstractEntity {
         return this.simulator.getDetails();
     }
 
+    /** Speed the vehicle never exceeds, in meters per second. */
+    public getMaxSpeed(): number {
+        return this.simulator.getMaxSpeed();
+    }
+
     public getRoute(): LatLonPosition[] {
         return this.simulator.getRoute();
     }
